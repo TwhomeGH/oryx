@@ -542,3 +542,10 @@ jobs:
       - name: Verify the OpenAPI spec matches the code
         shell: bash
         run: python3 scripts/tools/gen-openapi.py --check
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Verify no new exported Go symbol lacks a doc comment
+        shell: bash
+        run: go run scripts/tools/godoccheck.go -dir platform -check
