@@ -203,24 +203,24 @@
         <!-- 圖表 -->
         <div class="diag-grid cols-2">
             <div class="card mb-0">
-                <h2 class="text-info mb-12">位元率 (kbps) / 秒</h2>
+                <h2 class="text-info mb-12">位元率 (kbps) / 秒<span id="bitrateSum" class="chart-sum"></span></h2>
                 <div class="chart-box"><canvas id="bitrateChart"></canvas></div>
             </div>
             <div class="card mb-0">
-                <h2 class="text-warn mb-12">影片封包大小（紅點 = 關鍵影格）</h2>
+                <h2 class="text-warn mb-12">影片封包大小（紅點 = 關鍵影格）<span id="packetSum" class="chart-sum"></span></h2>
                 <div class="chart-box"><canvas id="packetChart"></canvas></div>
             </div>
             <div class="card mb-0">
-                <h2 class="text-ok mb-12">影音時間戳偏移 (audio - video, ms)</h2>
+                <h2 class="text-ok mb-12">影音時間戳偏移 (audio - video, ms)<span id="syncSum" class="chart-sum"></span></h2>
                 <div class="chart-box"><canvas id="syncChart"></canvas></div>
             </div>
             <div class="card mb-0">
-                <h2 class="text-ok mb-12">音訊時鐘漂移 (ppm，近 30 秒)</h2>
+                <h2 class="text-ok mb-12">音訊時鐘漂移 (ppm，近 30 秒)<span id="driftSum" class="chart-sum"></span></h2>
                 <div class="chart-box"><canvas id="driftChart"></canvas></div>
                 <div id="driftHint" class="text-dim fs-12 mb-12">以近 30 秒偏移樣本計算；穩定在 0 附近代表兩邊時鐘同步，持續偏離代表會累積成 A/V 不同步。</div>
             </div>
             <div class="card mb-0">
-                <h2 class="text-warn mb-12">關鍵影格間隔 (GOP, ms)</h2>
+                <h2 class="text-warn mb-12">關鍵影格間隔 (GOP, ms)<span id="gopSum" class="chart-sum"></span></h2>
                 <div class="chart-box"><canvas id="gopChart"></canvas></div>
                 <div id="gopDist" class="text-dim fs-12 mb-12">GOP 分布會在累積幾個關鍵影格後顯示。</div>
             </div>

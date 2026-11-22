@@ -16,3 +16,6 @@
 
 /* Live-updating DOM: disable scroll anchoring so rebuilding a table does not yank the viewport. */
 html, body { overflow-anchor: none; }
+
+/* Inline figures beside a chart title: the line alone does not say the absolute value. */
+.chart-sum{float:right;font-size:12px;font-weight:400;color:#94a3b8;font-variant-numeric:tabular-nums}

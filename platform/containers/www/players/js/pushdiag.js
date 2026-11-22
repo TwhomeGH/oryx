@@ -195,26 +195,48 @@ function buildCharts() {
     ]},
     options: { ...chartCommon, parsing: false, scales: { x: timeX, y: chartCommon.scales.y } },
   });
+  // +/-50ms is under two AAC frames and far below a visible desync; +/-100ms keeps a 200ms fault
+  // visibly outside the plot instead of silently rescaling the axis.
   syncChart = new Chart(document.getElementById('syncChart'), {
     type: 'line',
     data: { datasets: [
       { label: '偏移', data: [], borderColor: 'rgb(52,211,153)', backgroundColor: 'rgb(52,211,153)', borderWidth: 1.5, tension: 0.3, pointRadius: 0 },
     ]},
-    options: { ...chartCommon, parsing: false, scales: { x: timeX, y: chartCommon.scales.y } },
+    options: {
+      ...chartCommon, parsing: false,
+      plugins: {
+        ...chartCommon.plugins,
+        healthBand: true,
+        legend: chartCommon.plugins.legend,
+      },
+      scales: { x: timeX, y: { ...chartCommon.scales.y, min: -100, max: 100, title: { display: true, text: 'ms（綠帶 ±50ms）', color: '#94a3b8' } } },
+    },
+    plugins: [bandPlugin(function () { return { min: -50, max: 50 }; }), zeroLinePlugin()],
   });
+  // The healthy GOP band is relative to the stream's own median: a 2s GOP is normal for one source
+  // and a fault for another, so a fixed band would be wrong.
   gopChart = new Chart(document.getElementById('gopChart'), {
     type: 'line',
     data: { datasets: [
       { label: 'GOP', data: [], borderColor: 'rgb(251,146,60)', backgroundColor: 'rgb(251,146,60)', borderWidth: 1.5, tension: 0.3, pointRadius: 1.5 },
     ]},
-    options: { ...chartCommon, parsing: false, scales: { x: timeX, y: chartCommon.scales.y } },
+    options: { ...chartCommon, parsing: false, scales: { x: timeX, y: { ...chartCommon.scales.y, min: 0, title: { display: true, text: 'ms', color: '#94a3b8' } } } },
+    plugins: [bandPlugin(function () {
+      if (!state.keyGaps.length) return null;
+      var med = median(state.keyGaps);
+      return { min: med * 0.8, max: med * 1.2 };
+    })],
   });
   driftChart = new Chart(document.getElementById('driftChart'), {
     type: 'line',
     data: { datasets: [
       { label: 'ppm', data: [], borderColor: 'rgb(52,211,153)', backgroundColor: 'rgb(52,211,153)', borderWidth: 1.5, tension: 0.2, pointRadius: 0 },
     ]},
-    options: { ...chartCommon, parsing: false, scales: { x: timeX, y: { ...chartCommon.scales.y, suggestedMin: -300, suggestedMax: 300 } } },
+    options: {
+      ...chartCommon, parsing: false,
+      scales: { x: timeX, y: { ...chartCommon.scales.y, min: -1000, max: 1000, title: { display: true, text: 'ppm（綠帶 ±500）', color: '#94a3b8' } } },
+    },
+    plugins: [bandPlugin(function () { return { min: -500, max: 500 }; }), zeroLinePlugin()],
   });
 }
 
@@ -607,10 +629,7 @@ function handleTag(type, ts, data) {
         if (gap > 0 && gap < 600000) {
           state.keyGaps.push(gap);
           state.keyGapTimes.push(elapsedSec());
-          if (state.keyGaps.length > 200) {
-            state.keyGaps.shift();
-            state.keyGapTimes.shift();
-          }
+          retainKeyGaps(300);
         }
       }
       state.lastKeyTs = ts;
@@ -640,12 +659,12 @@ function handleTag(type, ts, data) {
       var lastSync = state.syncSeries[state.syncSeries.length - 1];
       if (!lastSync || state.seq - lastSync.i > 10) {
         state.syncSeries.push({ i: state.seq, offset: syncOff, t: elapsedSec() });
-        if (state.syncSeries.length > 120) state.syncSeries.shift();
+        retainByTime(state.syncSeries, 180, 3000);
       }
     }
     state.videoLastTs = ts;
     state.packetSeries.push({ i: state.seq, size: data.length, key: frameType === 1, t: elapsedSec() });
-    if (state.packetSeries.length > 400) state.packetSeries.shift();
+    retainByTime(state.packetSeries, 180, 15000);
 
     state.videoBlocks = state.videoBlocks || [];
     state.videoBlocks.push({
@@ -666,7 +685,7 @@ function handleTag(type, ts, data) {
       if (prevFrame !== null && prevFrame !== undefined && ts <= prevFrame) {
         state.videoRollbackCount = (state.videoRollbackCount || 0) + 1;
         state.dtsMarks.push({ t: elapsedSec(), kind: 'video', ts: ts, prev: prevFrame });
-        if (state.dtsMarks.length > 200) state.dtsMarks.shift();
+        retainByTime(state.dtsMarks, 300, 2000);
       }
       state.videoTsHistory.push({ ts: ts, wall: performance.now() });
       if (state.videoTsHistory.length > 600) state.videoTsHistory.shift();
@@ -729,7 +748,7 @@ function handleTag(type, ts, data) {
     if (state.audioLastTs !== null && state.audioLastTs !== undefined && ts <= state.audioLastTs) {
       state.audioRollbackCount = (state.audioRollbackCount || 0) + 1;
       state.dtsMarks.push({ t: elapsedSec(), kind: 'audio', ts: ts, prev: state.audioLastTs });
-      if (state.dtsMarks.length > 200) state.dtsMarks.shift();
+      retainByTime(state.dtsMarks, 300, 2000);
     }
     if (aacPacketType !== 0) {
       state.audioTsHistory.push({ ts: ts, wall: performance.now() });
@@ -1362,6 +1381,72 @@ function bindLayerToggles() {
   }
 }
 
+// retainByTime keeps a series for a time span instead of a fixed number of samples. The counters
+// used to be capped by count (400 packets, 120 sync samples), which at 60fps held only ~7s and ~22s
+// while the charts draw a 60s window - so the left part of the window was always empty and the
+// panels looked like they "replaced" their data.
+function retainByTime(arr, maxAgeSec, hardCap) {
+  var cutoff = elapsedSec() - maxAgeSec;
+  var drop = 0;
+  while (drop < arr.length && arr[drop].t < cutoff) drop++;
+  if (hardCap && arr.length - drop > hardCap) drop = arr.length - hardCap;
+  if (drop > 0) arr.splice(0, drop);
+}
+
+// retainKeyGaps prunes the GOP arrays, which keep durations and times in parallel arrays.
+function retainKeyGaps(maxAgeSec) {
+  var cutoff = elapsedSec() - maxAgeSec;
+  var drop = 0;
+  while (drop < state.keyGapTimes.length && state.keyGapTimes[drop] < cutoff) drop++;
+  if (state.keyGaps.length - drop > 400) drop = state.keyGaps.length - 400;
+  if (drop > 0) {
+    state.keyGaps.splice(0, drop);
+    state.keyGapTimes.splice(0, drop);
+  }
+}
+
+// bandPlugin paints the healthy value range behind the data. Without it a chart shows a line with
+// no reference, so a 10ms wobble looks the same as a 10s one.
+function bandPlugin(getBand) {
+  return {
+    id: 'healthBand',
+    beforeDatasetsDraw: function (chart) {
+      var band = getBand();
+      if (!band) return;
+      var y = chart.scales.y;
+      var top = y.getPixelForValue(band.max);
+      var bottom = y.getPixelForValue(band.min);
+      var area = chart.chartArea;
+      var ctx = chart.ctx;
+      ctx.save();
+      ctx.fillStyle = band.color || 'rgba(25,135,84,0.12)';
+      ctx.fillRect(area.left, Math.min(top, bottom), area.right - area.left, Math.abs(bottom - top));
+      ctx.restore();
+    },
+  };
+}
+
+// zeroLinePlugin marks 0: for offset and drift, "how far from zero" is the whole point.
+function zeroLinePlugin() {
+  return {
+    id: 'zeroLine',
+    afterDatasetsDraw: function (chart) {
+      var y = chart.scales.y;
+      if (0 < y.min || 0 > y.max) return;
+      var area = chart.chartArea;
+      var ctx = chart.ctx;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(226,232,240,0.45)';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(area.left, y.getPixelForValue(0));
+      ctx.lineTo(area.right, y.getPixelForValue(0));
+      ctx.stroke();
+      ctx.restore();
+    },
+  };
+}
+
 // elapsedSec is the shared time base for every chart: one run, one clock.
 function elapsedSec() {
   if (!state.startTime) return 0;
@@ -1408,6 +1493,49 @@ function syncPpm(windowSec) {
   var span = win[win.length - 1].t - win[0].t;
   if (span < 10) return null;
   return ((win[win.length - 1].offset - win[0].offset) / 1000) / span * 1e6;
+}
+
+// updateChartSums writes the absolute figures beside each title. A sparkline shows shape but not
+// magnitude, and "is 8,000 kbps or 800 normal here" was exactly the question the charts could not
+// answer.
+function updateChartSums(win) {
+  var inWin = function (t) { return t >= win.min && t <= win.max; };
+  var set = function (id, text) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+
+  var lastBucket = null;
+  var cur = Math.floor(elapsedSec());
+  for (var s = cur; s >= Math.max(0, cur - 60); s--) {
+    if (state.perSec.has(s)) { lastBucket = state.perSec.get(s); break; }
+  }
+  set('bitrateSum', lastBucket
+    ? '影片 ' + Math.round(lastBucket.video * 8 / 1024) + ' / 音訊 ' + Math.round(lastBucket.audio * 8 / 1024) + ' kbps'
+    : '');
+
+  var sizes = state.packetSeries.filter(function (p) { return inWin(p.t); }).map(function (p) { return p.size; });
+  var keys = state.packetSeries.filter(function (p) { return p.key && inWin(p.t); }).length;
+  set('packetSum', sizes.length
+    ? '中位 ' + (median(sizes) / 1024).toFixed(1) + ' KB / 最大 ' + (Math.max.apply(null, sizes) / 1024).toFixed(1) +
+      ' KB · 關鍵影格 ' + keys + ' / ' + sizes.length
+    : '');
+
+  var offs = state.syncSeries.filter(function (s) { return inWin(s.t); }).map(function (s) { return s.offset; });
+  set('syncSum', offs.length >= 3
+    ? '中位 ' + median(offs).toFixed(0) + ' ms · p10–p90 ' + percentile(offs, 0.1).toFixed(0) + '~' +
+      percentile(offs, 0.9).toFixed(0) + ' ms'
+    : '');
+
+  var drift = state.driftSeries.filter(function (d) { return inWin(d.t); });
+  set('driftSum', drift.length
+    ? '現在 ' + drift[drift.length - 1].v.toFixed(0) + ' ppm'
+    : '');
+
+  var gops = state.keyGaps.slice();
+  set('gopSum', gops.length
+    ? '中位 ' + (median(gops) / 1000).toFixed(2) + 's / 最大 ' + (Math.max.apply(null, gops) / 1000).toFixed(2) + 's'
+    : '');
 }
 
 // ── UI 更新 ──
@@ -1475,6 +1603,7 @@ function updateBitrateBuckets() {
   driftChart.options.scales.x.max = win.max;
   driftChart.update('none');
   gopChart.update('none');
+  updateChartSums(win);
 
   var kbps = state.bytes * 8 / 1024 / Math.max(elapsedSec, 0.001);
   document.getElementById('statBytes').textContent = fmtBytes(state.bytes);
