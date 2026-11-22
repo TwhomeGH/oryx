@@ -143,6 +143,7 @@ func (v *ForwardWorker) scheduleEndStop(ctx context.Context, platform string, en
 		}
 		if task := v.GetTask(platform); task != nil {
 			task.addEvent("end-stop", fmt.Sprintf("end screen held %vs", graceSeconds))
+			task.raiseAlert("end-stop", "info", alertMessage("結束畫面已播放 %v 秒，目標已停止", graceSeconds))
 			if err := task.Restart(ctx); err != nil {
 				logger.Wf(ctx, "end stop restart err platform=%v %+v", platform, err)
 			}
@@ -179,11 +180,31 @@ func (v *ForwardWorker) Handle(ctx context.Context, handler *http.ServeMux) erro
 				return errors.Wrapf(err, "parse body")
 			}
 
-			allowedActions := []string{"update", "delete", "toggle", "end", "cancel-end", "metrics", "sessions", "timing"}
+			allowedActions := []string{"update", "delete", "toggle", "end", "cancel-end", "metrics", "sessions", "timing", "alerts", "alerts-ack"}
 			allowedPlatforms := []string{"wx", "bilibili", "kuaishou"}
 			if action != "" {
 				if !slicesContains(allowedActions, action) {
 					return errors.Errorf("invalid action=%v", action)
+				}
+
+				// Alerts are global (a program stall affects every target on that source), so they
+				// are handled before the per-target platform check.
+				if action == "alerts" {
+					alerts, unread, ackAt, err := queryForwardAlerts(ctx, userConf.Platform, 0)
+					if err != nil {
+						return err
+					}
+					ohttp.WriteData(ctx, w, r, map[string]interface{}{
+						"alerts": alerts, "unread": unread, "ackAt": ackAt,
+					})
+					return nil
+				}
+				if action == "alerts-ack" {
+					if err := ackForwardAlerts(ctx); err != nil {
+						return err
+					}
+					ohttp.WriteData(ctx, w, r, nil)
+					return nil
 				}
 
 				if userConf.Platform == "" {
@@ -1331,6 +1352,13 @@ func (v *ForwardTask) superviseForwardHistory(ctx context.Context) {
 	}
 }
 
+// isDegraded reports whether the target is in the circuit-breaker state.
+func (v *ForwardTask) isDegraded() bool {
+	v.lock.Lock()
+	defer v.lock.Unlock()
+	return v.State == forwardStateDegraded
+}
+
 // forwardActive reports whether the target is doing something a record should cover: forwarding, or
 // trying to (retrying/degraded). Waiting for a source is not a run.
 func (v *ForwardTask) forwardActive() bool {
@@ -1922,6 +1950,7 @@ func (v *ForwardTask) Run(ctx context.Context) error {
 			if bus := v.programBus(); bus != nil && bus.sourceInactiveFor() >= time.Duration(mins)*time.Minute {
 				logger.Tf(ctx, "forward platform=%v source offline over %vmin, stop", v.Platform, mins)
 				v.addEvent("offline-stop", fmt.Sprintf("source offline over %vmin", mins))
+				v.raiseAlert("offline-stop", "warning", alertMessage("來源離線超過 %v 分鐘，已停止此目標", mins))
 				v.releaseProgram()
 				v.markWaitingInput()
 				return nil
@@ -1973,6 +2002,9 @@ func (v *ForwardTask) Run(ctx context.Context) error {
 				continue
 			}
 			delay := v.markFailure(err)
+			if v.isDegraded() {
+				v.raiseAlert("degraded", "critical", alertMessage("連續失敗，已進入降級：%v", err))
+			}
 			v.setLoopPhase("retry-wait")
 			logger.Wf(ctx, "ignore %v err %+v, retry in %v", v.String(), err, delay)
 
@@ -2293,10 +2325,17 @@ func (v *ForwardTask) trackSourceOutage(ctx context.Context, done <-chan struct{
 			if inactive >= threshold && v.sourceOutageAt.IsZero() {
 				v.sourceOutageAt = time.Now()
 				v.addEventLocked("source-outage", "downstream holding last frame")
+				v.lock.Unlock()
+				v.raiseAlert("source-outage", "warning",
+					alertMessage("來源中斷 %v，下游凍結最後一格", inactive.Round(time.Second)))
+				v.lock.Lock()
 			} else if inactive == 0 && !v.sourceOutageAt.IsZero() {
 				lasted := time.Since(v.sourceOutageAt).Round(time.Second)
 				v.sourceOutageAt = time.Time{}
 				v.addEventLocked("source-back", fmt.Sprintf("outage lasted %v", lasted))
+				v.lock.Unlock()
+				v.raiseAlert("source-recovered", "info", alertMessage("來源已恢復（中斷 %v）", lasted))
+				v.lock.Lock()
 			}
 			v.lock.Unlock()
 		}

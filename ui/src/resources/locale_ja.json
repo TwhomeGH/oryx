@@ -660,7 +660,16 @@
       "screenEndLeft": "残り {{sec}} 秒",
       "screenSourceLost": "入力断（最終フレームで停止）",
       "screenLive": "ライブ",
-      "screenEndCountdown": "終了画面 · あと {{sec}} 秒で停止（取り消せば継続）"
+      "screenEndCountdown": "終了画面 · あと {{sec}} 秒で停止（取り消せば継続）",
+      "alertKind": {
+        "source-outage": "ソース中断",
+        "source-recovered": "ソース復旧",
+        "degraded": "連続失敗（縮退）",
+        "offline-stop": "オフラインで停止",
+        "end-stop": "配信終了",
+        "program-stall": "番組停止",
+        "program-fallback": "代替映像"
+      }
     },
     "fp": {
       "label": "ファイルを選択",
@@ -1019,7 +1028,27 @@
       "diagSrsOverflow": "キュー溢れ",
       "diagSrsTimestamp": "タイムスタンプ異常",
       "fwEndCountdown": "終了 · あと {{sec}} 秒で停止",
-      "fwEndCountdownHint": "今すぐ取り消せば配信を継続します。カウントダウンが 0 になると停止し、取り消せません。"
+      "fwEndCountdownHint": "今すぐ取り消せば配信を継続します。カウントダウンが 0 になると停止し、取り消せません。",
+      "diagAlerts": "転送アラート",
+      "alertUnread": "未読 {{count}} 件",
+      "alertEmpty": "アラートはまだありません",
+      "alertTime": "時刻",
+      "alertTarget": "ターゲット",
+      "alertKind": "種類",
+      "alertSeverity": "重要度",
+      "alertMessage": "内容",
+      "alertCount": "回数",
+      "alertRefresh": "更新",
+      "alertAck": "すべて既読にする",
+      "alertEnableNotify": "デスクトップ通知を有効化",
+      "alertNotifyOn": "デスクトップ通知は有効です",
+      "alertNotifyUnsupported": "このブラウザは通知に対応していません",
+      "alertNotifyHint": "デスクトップ通知はこのページを開いている間だけ表示されます。履歴は影響を受けません。",
+      "alertNotifyTitle": "{{target}}：転送アラート",
+      "alertProgram": "番組",
+      "alertSeverityCritical": "重大",
+      "alertSeverityWarning": "警告",
+      "alertSeverityInfo": "情報"
     },
     "openapi": {
       "title": "プラットフォーム API キー（OpenAPI）",

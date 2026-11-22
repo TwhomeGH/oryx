@@ -20,6 +20,7 @@ import ForwardProgress from "../components/ForwardProgress";
 import ForwardHistory from "../components/ForwardHistory";
 import ForwardSessions from "../components/ForwardSessions";
 import ForwardTiming from "../components/ForwardTiming";
+import ForwardAlerts from "../components/ForwardAlerts";
 import {LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer} from "recharts";
 import { useApiErrorHandler } from "../useApiErrorHandler.js";
 
@@ -1782,6 +1783,10 @@ function SrsDiagnostics({handleError}) {
             )}
           </>}
         </Accordion.Body>
+      </Accordion.Item>
+      <Accordion.Item eventKey="alerts">
+        <Accordion.Header>{t('console.diagAlerts')}</Accordion.Header>
+        <Accordion.Body><ForwardAlerts {...{handleError}} /></Accordion.Body>
       </Accordion.Item>
       <Accordion.Item eventKey="srshealth">
         <Accordion.Header>{t('console.diagSrsHealth')}</Accordion.Header>

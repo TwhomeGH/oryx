@@ -921,7 +921,16 @@
       "screenEndLeft": "剩餘 {{sec}} 秒",
       "screenSourceLost": "來源中斷（凍結畫面）",
       "screenLive": "直播中",
-      "screenEndCountdown": "結束畫面 · {{sec}} 秒後停止（取消可續播）"
+      "screenEndCountdown": "結束畫面 · {{sec}} 秒後停止（取消可續播）",
+      "alertKind": {
+        "source-outage": "來源中斷",
+        "source-recovered": "來源恢復",
+        "degraded": "連續失敗（降級）",
+        "offline-stop": "來源離線自動停止",
+        "end-stop": "結束直播已停止",
+        "program-stall": "節目源停滯",
+        "program-fallback": "改用備援畫面"
+      }
     },
     "vle": {
       "tip": "将文件转直播流",
@@ -1231,7 +1240,27 @@
       "diagSrsOverflow": "佇列溢位",
       "diagSrsTimestamp": "時間戳異常",
       "fwEndCountdown": "結束 · {{sec}} 秒後停止",
-      "fwEndCountdownHint": "現在按「取消結束」可繼續直播；倒數歸零後目標會停止，且無法再取消。"
+      "fwEndCountdownHint": "現在按「取消結束」可繼續直播；倒數歸零後目標會停止，且無法再取消。",
+      "diagAlerts": "轉播告警",
+      "alertUnread": "{{count}} 則未讀",
+      "alertEmpty": "尚無告警",
+      "alertTime": "時間",
+      "alertTarget": "目標",
+      "alertKind": "類型",
+      "alertSeverity": "等級",
+      "alertMessage": "說明",
+      "alertCount": "次數",
+      "alertRefresh": "重新整理",
+      "alertAck": "全部標為已讀",
+      "alertEnableNotify": "開啟桌面通知",
+      "alertNotifyOn": "桌面通知已開啟",
+      "alertNotifyUnsupported": "此瀏覽器不支援桌面通知",
+      "alertNotifyHint": "桌面通知只在這個頁面開著時跳出；歷史紀錄不受影響。",
+      "alertNotifyTitle": "{{target}}：轉播告警",
+      "alertProgram": "節目源",
+      "alertSeverityCritical": "嚴重",
+      "alertSeverityWarning": "警告",
+      "alertSeverityInfo": "資訊"
     }
   },
   "meta": {

@@ -1127,7 +1127,19 @@ func (v *ProgramBus) runPublisherOnce(ctx context.Context, mode string) error {
 					if fallback {
 						v.addEventLocked("program-fallback", "source keeps starving the program, publishing the fallback base")
 					}
+					source := fmt.Sprintf("%v/%v", v.sourceApp, v.sourceStream)
 					v.lock.Unlock()
+
+					go emitForwardAlert(context.Background(), ForwardAlert{
+						Platform: "", Label: "節目源", Kind: "program-stall", Severity: "warning",
+						Message: alertMessage("節目源 %v 沒有輸出，已重啟發佈者", source),
+					})
+					if fallback {
+						go emitForwardAlert(context.Background(), ForwardAlert{
+							Platform: "", Label: "節目源", Kind: "program-fallback", Severity: "critical",
+							Message: alertMessage("節目源 %v 持續停滯，已改發備援畫面", source),
+						})
+					}
 					_ = cmd.Process.Kill()
 					return
 				}

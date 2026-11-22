@@ -216,7 +216,16 @@
       "screenEndLeft": "{{sec}}s left",
       "screenSourceLost": "source lost (frozen frame)",
       "screenLive": "live",
-      "screenEndCountdown": "end screen · stops in {{sec}}s (cancel to stay live)"
+      "screenEndCountdown": "end screen · stops in {{sec}}s (cancel to stay live)",
+      "alertKind": {
+        "source-outage": "source outage",
+        "source-recovered": "source recovered",
+        "degraded": "degraded",
+        "offline-stop": "stopped after offline",
+        "end-stop": "ended",
+        "program-stall": "program stalled",
+        "program-fallback": "fallback picture"
+      }
     },
     "camera": {
       "s3": "There is no stream. Please start the live event and wait for about 30 seconds, the list will update automatically.",
@@ -1231,7 +1240,27 @@
       "diagSrsOverflow": "queue overflow",
       "diagSrsTimestamp": "timestamp damage",
       "fwEndCountdown": "ending · stops in {{sec}}s",
-      "fwEndCountdownHint": "Cancel now to stay live; once the countdown ends the target stops and cannot be cancelled."
+      "fwEndCountdownHint": "Cancel now to stay live; once the countdown ends the target stops and cannot be cancelled.",
+      "diagAlerts": "Forward alerts",
+      "alertUnread": "{{count}} unread",
+      "alertEmpty": "No alerts yet",
+      "alertTime": "Time",
+      "alertTarget": "Target",
+      "alertKind": "Kind",
+      "alertSeverity": "Severity",
+      "alertMessage": "Detail",
+      "alertCount": "Count",
+      "alertRefresh": "Refresh",
+      "alertAck": "Mark all read",
+      "alertEnableNotify": "Enable desktop notifications",
+      "alertNotifyOn": "Desktop notifications on",
+      "alertNotifyUnsupported": "This browser does not support notifications",
+      "alertNotifyHint": "Desktop notifications only fire while this page is open; the history is unaffected.",
+      "alertNotifyTitle": "{{target}}: forward alert",
+      "alertProgram": "Program",
+      "alertSeverityCritical": "Critical",
+      "alertSeverityWarning": "Warning",
+      "alertSeverityInfo": "Info"
     }
   },
   "meta": {
