@@ -132,8 +132,23 @@ func clearForwardSessionCurrent(ctx context.Context, platform string) {
 	_ = rdb.Del(ctx, forwardSessionCurrentKey(platform)).Err()
 }
 
+// forwardSessionSnapshot is the state observed while the run was still active. The task has already
+// moved on (waiting/idle) by the time a record is written, and stop paths clear the error, so reading
+// it afterwards loses the reason the run ended.
+type forwardSessionSnapshot struct {
+	State        string
+	LastError    string
+	RestartCount int
+}
+
 // buildForwardSession snapshots the live task into a history record, used when a run ends.
 func (v *ForwardTask) buildForwardSession(startedAt time.Time) ForwardSession {
+	return v.buildForwardSessionAt(startedAt, forwardSessionSnapshot{})
+}
+
+// buildForwardSessionAt is buildForwardSession with the run's observed state, preferring the
+// snapshot for the fields that stop paths reset.
+func (v *ForwardTask) buildForwardSessionAt(startedAt time.Time, snap forwardSessionSnapshot) ForwardSession {
 	v.lock.Lock()
 	defer v.lock.Unlock()
 
@@ -150,5 +165,15 @@ func (v *ForwardTask) buildForwardSession(startedAt time.Time) ForwardSession {
 	}
 	session.Events = append([]ForwardEvent(nil), v.events...)
 	session.Logs = append([]string(nil), v.logs...)
+
+	if snap.State != "" {
+		session.FinalState = snap.State
+	}
+	if snap.LastError != "" {
+		session.LastError = snap.LastError
+	}
+	if snap.RestartCount > session.RestartCount {
+		session.RestartCount = snap.RestartCount
+	}
 	return session
 }

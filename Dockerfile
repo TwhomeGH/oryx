@@ -116,6 +116,12 @@ RUN gcc -O2 -o /usr/local/bin/zmqsend /zmqsend.c -lzmq && ldd /usr/local/bin/zmq
 #FROM ${ARCH}ubuntu:focal AS dist
 FROM valkey-base AS dist
 
+# The base image ships no tzdata and no /etc/localtime, so TZ=Asia/Taipei was silently ignored and
+# every log line, `date`, and the slate clock ran on UTC. Install the database so the environment
+# variable means what it says.
+RUN apt-get update -y && apt-get install -y --no-install-recommends tzdata && \
+    rm -rf /var/lib/apt/lists/*
+
 # Expose ports @see https://github.com/ossrs/oryx/blob/main/DEVELOPER.md#docker-allocated-ports
 EXPOSE 2022 2443 1935 8080 5060 9000 8000/udp 10080/udp
 

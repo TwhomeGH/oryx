@@ -1292,6 +1292,81 @@ func (v *ForwardTask) queryStatus() ForwardTaskStatus {
 	return status
 }
 
+// forwardActive reports whether the target is doing something a record should cover: forwarding, or
+// trying to (retrying/degraded). Waiting for a source is not a run.
+func (v *ForwardTask) forwardActive() bool {
+	v.lock.Lock()
+	defer v.lock.Unlock()
+	switch v.State {
+	case forwardStateRunning, forwardStateRetrying, forwardStateDegraded:
+		return true
+	}
+	return false
+}
+
+// superviseForwardSession records each burst and keeps a live checkpoint. It polls instead of riding
+// the run loop because doForward blocks for the whole burst.
+func (v *ForwardTask) superviseForwardSession(ctx context.Context) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+
+	var burstStart time.Time
+	active := false
+	lastCheckpoint := time.Time{}
+	var snap forwardSessionSnapshot
+
+	save := func(sessionStart time.Time) {
+		// The request context is already cancelled when the target is disabled or the platform
+		// stops; a write on it fails silently, which is how a failed run lost its record.
+		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		saveForwardSession(saveCtx, v.Platform, v.buildForwardSessionAt(sessionStart, snap))
+		clearForwardSessionCurrent(saveCtx, v.Platform)
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			if active {
+				save(burstStart)
+			}
+			return
+		case <-ticker.C:
+		}
+
+		if v.forwardActive() {
+			if !active {
+				active, burstStart, lastCheckpoint = true, time.Now(), time.Time{}
+				snap = forwardSessionSnapshot{}
+			}
+			v.lock.Lock()
+			snap.State = v.State
+			if v.LastError != "" {
+				snap.LastError = v.LastError
+			}
+			if v.RestartCount > snap.RestartCount {
+				snap.RestartCount = v.RestartCount
+			}
+			v.lock.Unlock()
+			if time.Since(lastCheckpoint) >= 10*time.Second {
+				lastCheckpoint = time.Now()
+				saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+				saveForwardSessionCurrent(saveCtx, v.Platform, v.buildForwardSessionAt(burstStart, snap), 5*time.Minute)
+				cancel()
+			}
+		} else if active {
+			save(burstStart)
+			active = false
+		}
+	}
+}
+
+// shouldSaveForwardSession reports whether a run is worth recording. Runs that only waited for a
+// source are noise; runs that started a fanout and then failed are the ones an operator needs.
+func shouldSaveForwardSession(forwarded, attempted bool) bool {
+	return forwarded || attempted
+}
+
 // forwarding reports whether the task is currently pushing to its downstream targets.
 func (v *ForwardTask) forwarding() bool {
 	v.lock.Lock()
@@ -1649,12 +1724,11 @@ func (v *ForwardTask) Run(ctx context.Context) error {
 	ctx = logger.WithContext(ctx)
 	logger.Tf(ctx, "forward run task %v", v.String())
 
-	// Persist the completed run so a failure can be investigated after the task moves on or the
-	// platform restarts. Only runs that actually did something are kept, so idle starts do not
-	// flush useful history.
-	startedAt := time.Now()
-	wasRunning := false
-	lastCheckpoint := time.Time{}
+	// Persist each forwarding burst so a failure can be investigated afterwards. This runs in its
+	// own goroutine: doForward blocks for the whole burst, so the loop body never executes while a
+	// run is in progress, and any bookkeeping written there only ever saw the state after the fact
+	// (which is why the 2026-11-22 failure left no record at all).
+	go v.superviseForwardSession(ctx)
 	// Capture the ORIGINAL source timestamps for every publishing burst. A CFR transcode destroys
 	// them, so these files are how the source's real cadence can still be traced afterwards.
 	go v.superviseTimingCapture(ctx)
@@ -1666,16 +1740,6 @@ func (v *ForwardTask) Run(ctx context.Context) error {
 			logger.Wf(ctx, "ignore forward metrics clear err %+v", err)
 		}
 	}
-	// Only a run that actually forwarded is recorded. A session is finalised when the target
-	// leaves the running state (disabled, offline-stop, source gone), so the history reflects each
-	// forwarding burst instead of one never-ending "in progress" row.
-	defer func() {
-		if !wasRunning {
-			return
-		}
-		saveForwardSession(ctx, v.Platform, v.buildForwardSession(startedAt))
-		clearForwardSessionCurrent(ctx, v.Platform)
-	}()
 
 	// select active stream by stream name or random select one when stream name is empty.
 	selectActiveStream := func() (*SrsStream, error) {
@@ -1879,22 +1943,6 @@ func (v *ForwardTask) Run(ctx context.Context) error {
 			continue
 		}
 		v.markHealthy()
-		if v.forwarding() {
-			// Checkpoint the running session so the record survives a crash/restart and so the
-			// diagnostics page can show it while the target is still forwarding.
-			wasRunning = true
-			if time.Since(lastCheckpoint) >= 10*time.Second {
-				lastCheckpoint = time.Now()
-				saveForwardSessionCurrent(ctx, v.Platform, v.buildForwardSession(startedAt), 5*time.Minute)
-			}
-		} else if wasRunning {
-			// The forwarding burst ended: record it and start a fresh session for the next one.
-			saveForwardSession(ctx, v.Platform, v.buildForwardSession(startedAt))
-			clearForwardSessionCurrent(ctx, v.Platform)
-			wasRunning = false
-			startedAt = time.Now()
-			lastCheckpoint = time.Time{}
-		}
 		v.setLoopPhase("poll-wait")
 
 		select {
