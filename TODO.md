@@ -2,7 +2,7 @@
 
 本專案的待辦與已完成事項。**單一入口**：計畫中的工作與已完成的工作都記在這裡，避免散落在 issue、對話或 commit 訊息裡。
 
-- 目前版本：`v5.22.12`（`platform/version.go`）
+- 目前版本：`v5.22.14`（`platform/version.go`）；本機另有未發版提交，列於「已完成 → 最近」的 unreleased 列
 - 發版方式：`pwsh scripts/bump-version.ps1 -Release`（未給 `-Notes` 時自動以本批提交產生條目）
 - 本地建置／部署：`pwsh scripts/tools/local-deploy.ps1 -Deploy`（見 [docs/local-build.md](docs/local-build.md)）
 
@@ -30,11 +30,14 @@
 - [x] 診斷頁深層連結 — 支援 `?app=&stream=[&autostart=1]`：預填並切到手動輸入（避免被「跟隨來源」覆蓋）；開始分析後把來源寫回網址，方便分享
 - [x] DTS 倒退時間軸標記 — 影片 DTS 倒退與音訊 PTS 回退各以標記畫在封包圖的共用時間軸上（頂端三角／菱形），不再只有累計次數
 - [x] 音訊時鐘漂移歷史 — 新增「音訊時鐘漂移 (ppm，近 30 秒)」圖，每 5 秒取樣、共用同一時間軸；樣本不足時不給值
+- [x] 圖表保留與可讀性 — 序列改為**以時間保留**（封包／取樣 180 秒、DTS／GOP 300 秒），修掉「只畫最新十幾秒就換掉舊資料」；偏移圖固定 ±100ms、綠帶 ±50ms、零線，ppm 圖固定 ±1000ppm、綠帶 ±500，GOP 以自身中位數 ±20% 為綠帶；每張圖標題加即時數值（中位／最大／p10–p90）
 
 ### 轉播（forward）
 
-- [ ] 交付延遲趨勢圖 — 把已量測的 `fanoutLagSec`（節目源→各目標）寫進管線歷史樣本，在「管線歷史」旁多一張趨勢圖；目前只有即時值，看不出延遲是否在惡化
-- [ ] 轉播告警 — fallback 持續中、degraded、offline-stop 目前只有畫面可見，沒有任何主動通知；沿用既有 callback 基礎設施寫事件，再選擇性推瀏覽器通知
+- [x] 交付延遲趨勢圖 — 取樣改由 supervisor goroutine 每 5 秒記錄（延遲要同時比對節目源與 fanout 的媒體時間，只看 fanout 的 progress 算不出來）；管線歷史新增「交付延遲（節目源→各目標）」列，固定 0–3 秒刻度、0–2 秒綠帶，未量到時整列不顯示
+- [x] 轉播告警（歷史為主） — Redis `SRS_FORWARD_ALERTS` 保留 500 筆，同目標同類型 5 分鐘內折疊；未讀以水位線計算；涵蓋 source-outage／source-recovered／degraded／offline-stop／end-stop／program-stall／program-fallback／av-desync；診斷頁「轉播告警」卡片可標為已讀並選擇性開啟桌面通知
+- [ ] 告警 Webhook（選配） — 目前只有站內歷史＋桌面通知；要接 Discord／Slack 需新增獨立的「告警 Webhook」欄位（不與 SRS callback 混用）
+- [x] 節目源音畫同步量測 — 對節目源維持一條長生命週期 ffprobe，每 30 秒結算「時鐘分歧（ms/分）」與「交貨偏移（ms）」；分歧 >100ms/分（≥2 樣本）或偏移 >200ms 發 `av-desync`；介面未滿 2 樣本前顯示「取樣中」
 - [ ] 目標健康度細分 — 目前只有 `restartCount`／`lastError`，缺「平台端拒絕」（handshake 失敗、401、key 失效）的分類與計數
 - [ ] 每個目標獨立的結束畫面 — 目前結束畫面掛在共享節目源，任何目標結束都會讓所有目標看到同一段文字；真正做到「每目標不同」需放棄共用節目源（成本 ×N），屬架構取捨
 - [ ] 管線歷史延長保留 — Valkey 只保留 1 小時（720 筆 × 5s）；更長需寫 JSONL 或外部 TSDB
@@ -55,9 +58,9 @@
 
 - [ ] 磁碟 I/O 壓力 — cgroup `io.stat` 可取得，屬第二線指標
 - [ ] Redis 慢查詢面板 — 已有 SLOWLOG 摘要，尚未逐筆展開
-- [ ] WebRTC 連線診斷 — 目前只有播放器頁；ICE／DTLS 失敗與連線數無從觀察
+- [x] WebRTC 連線診斷 — 診斷頁卡片顯示啟用狀態、RTC UDP 埠、ICE candidate、來源位址、`rtmp_to_rtc`／`rtc_to_rtmp` 與 `rtc-play` session；容器內自動偵測到的 Docker 位址（172.18.0.2）會被標出
 - [ ] `streams/fps` 探測結果持久化 — 目前只在前端保存，重整頁面即失去上一筆成功值與失敗時間
-- [ ] （進行中）平台回呼（callback）驗證診斷 — 送出端在我們手上：記錄每次回呼的目標、action、HTTP 狀態、延遲、失敗原因與最近 N 筆，並提供一鍵測試
+- [x] 平台回呼（callback）驗證診斷 — 記錄每次回呼的時間／action／stream／目標（scheme+host）、HTTP 狀態、延遲、結果（ok／http-error／code-error／send-error）與最近 50 筆；診斷頁可一鍵送測試事件
 - [ ] （已知限制）WSL GPU 編碼器利用率 — WSL 不回報 `utilization.encoder`，介面已標註 0% 代表未知
 - [ ] （已知限制）錄影必須開啟 HLS — 錄影由 SRS `on_hls` 分段驅動；HLS 關閉時不會產生任何檔案，診斷卡會明示
 - [ ] （已知限制）錄影收尾有延遲 — worker 在最後分段後仍保留 30s（正式 300s）才收尾，期間顯示「等待收尾」屬正常
@@ -82,6 +85,7 @@
 - [x] PowerShell 說明文件檢查 — `scripts/tools/check-ps1-docs.ps1`，PR 時執行
 - [x] CI 失敗分類標註 — Go／整合測試失敗會輸出 `::error` 註解與 Job Summary
 - [x] API 參考產生器 — `scripts/tools/gen-api-reference.py` 掃描 handler 註冊點，產生 `docs/api-reference.md`（148 端點：動作、認證、既有文件連結、實作位置）；PR CI 以 `--check` 驗證是否過期
+- [x] Go 內部 API 文件（L0） — `docs/go-api-docs.md` 說明為何沒有 pkgsite 站（`package main` 不產生符號文件，issue #65731）與 `go doc` 查法；新增 `scripts/tools/godoccheck.go` 以每檔基線做棘輪（新增無註解匯出符號即 CI 失敗，目前 25 檔／322 個），掛進 `check-api-reference` job
 - [x] OpenAPI 規格與瀏覽頁 — `scripts/tools/gen-openapi.py` 以真實回應推導 8 個維運端點的 schema（forward／streams／record／disk／GPU／SRS 健康／版本），輸出 `platform/containers/www/api/openapi.json`，執行中實例在 `/openapi.json`；`/players/api.html` 提供搜尋、欄位表、範例與 curl；CI 驗證規格與程式一致
 
 ---
@@ -112,6 +116,9 @@
 
 | 版本 | 內容 |
 | --- | --- |
+| unreleased | **轉播穩定性**：看門狗改判「媒體時間前進」（舊版看 progress 區塊永不觸發）、連續停滯改發備援畫面續播、輸出幀率改以實測（`r_frame_rate` 曾把 60fps 讀成 120fps）、場次紀錄改 supervisor + `WithoutCancel`、側錄失敗可見、`tzdata` 讓日誌時間＝本地時間（`61cd9e9`、`78176cb`、`d272f8f`） |
+| unreleased | 轉播告警歷史＋桌面通知、交付延遲趨勢圖、節目源音畫同步量測（`448062e`、`3221835`、`6a96c15`） |
+| unreleased | pushdiag 圖表保留與可讀性（時基保留、健康帶、即時數值）（`fb52960`）；Go 內部 API 文件 L0＋註解棘輪（`4a5f9c4`） |
 | unreleased | `/players`、`/tools` 的 HTML 改為 `no-cache`；導覽列推流診斷連結加快取破壞參數（`ed0ec7b`） |
 | unreleased | 推流診斷：GOP 分布統計 p50/p90/p99 + 分桶（`10e7393`） |
 | unreleased | 推流診斷：連線摘要列、畫面落後、時鐘漂移 ppm（`c4da62f`） |
@@ -142,3 +149,6 @@
 | 同一個 stream 只能有一個發布者 | 換手必然短暫中斷，無法零空窗切換到 slate |
 | 孤兒流清理器停用 | SRS `/api/v1/streams` 回報不完整，掃描會誤刪活躍流；改為啟動時清空 + 刪除目標時踢除 |
 | 轉播指標解析自 FFmpeg progress 行 | 非直接探測輸出，屬近似值 |
+| 交貨偏移不是唇音同步值 | 只對齊到一個音訊封包（AAC 約 21ms），固定內容偏移量不到；真正的訊號是「時鐘分歧」，唇音同步需解碼兩軌做內容相關 |
+| 桌面通知只在頁面開著時有效 | 瀏覽器 Notification 的生命週期綁在頁面；因此告警以站內歷史為主體，通知只是提示 |
+| 音畫量測需要 2 分鐘基線 | 第一個樣本若只用 1 分鐘，量化誤差會到 ±40ms/分，因此未滿 2 分鐘不寫入樣本 |
