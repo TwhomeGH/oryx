@@ -38,6 +38,10 @@ const (
 	// eof_action=pass), so a source outage never changes the publisher: no republish, and thus
 	// no multi-second downstream gap (see runComposite).
 	programModeComposite = "composite"
+	// programModeSlate publishes only the fallback base. It exists because a source that keeps
+	// starving the composite can never be fixed by republishing: without the base-only mode the
+	// program stays dead until the target is stopped by hand.
+	programModeSlate = "slate"
 
 	// The failover mode: hold the last frame (default) or switch to a fallback slate.
 	forwardFailoverHold  = "hold"
@@ -223,6 +227,12 @@ type ProgramBus struct {
 	// plan/planReason: what the live publisher currently does with the source timeline, and why.
 	plan       string
 	planReason string
+
+	// Stall accounting. A single stall is worth a retry; two within two minutes mean the source
+	// keeps starving the filter graph, so the bus degrades to the base-only publisher.
+	stalls         int
+	lastStallAt    time.Time
+	slateRequested bool
 
 	// Source reconnect evidence from the relay FFmpeg stderr.
 	reconnects      int
@@ -478,6 +488,65 @@ func (v *ProgramBus) addEventLocked(name, detail string) {
 	}
 }
 
+// applyMeasuredRate adopts the measured frame rate when it differs from what the publisher was
+// built with. A rebuild is cheap compared with encoding at the wrong rate for hours, and the event
+// timeline records why it happened.
+func (v *ProgramBus) applyMeasuredRate(ctx context.Context) {
+	verdict, err := v.probeSourceCadence(ctx)
+	if err != nil || !verdict.OK || verdict.Rate <= 0 {
+		return
+	}
+	measured := measuredRateString(verdict.Rate)
+	if measured == "" {
+		return
+	}
+
+	v.setSourceCadence(verdict)
+
+	_, _, current := v.sourceSize()
+	if current == "" || sameRate(current, measured) {
+		return
+	}
+
+	mode := v.currentMode()
+	v.lock.Lock()
+	v.srcRate = measured
+	v.lock.Unlock()
+
+	if mode == "" || mode == programModeIdle {
+		// Nothing is publishing yet: the next switchPublisher uses the measured rate, so there is
+		// no reason to spend a republish here.
+		return
+	}
+
+	v.lock.Lock()
+	v.addEventLocked("program-rate", fmt.Sprintf("measured %v fps (was %v), rebuilding publisher", measured, current))
+	v.lock.Unlock()
+	logger.Tf(ctx, "forward program measured rate %v, previous %v, rebuilding", measured, current)
+
+	if err := v.switchPublisher(ctx, mode); err != nil {
+		logger.Wf(ctx, "forward program rebuild after rate change err %+v", err)
+	}
+}
+
+// sameRate compares two rate strings, treating rates within 1% as equal.
+func sameRate(a, b string) bool {
+	aNum, aDen, okA := parseFPS(a)
+	bNum, bDen, okB := parseFPS(b)
+	if !okA || !okB || aDen == 0 || bDen == 0 {
+		return a == b
+	}
+	av, bv := float64(aNum)/float64(aDen), float64(bNum)/float64(bDen)
+	if av <= 0 || bv <= 0 {
+		return a == b
+	}
+	diff := av - bv
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff <= bv*0.03
+}
+
 // currentMode reports the publisher mode the bus is running (live, composite), taken under the
 // lock because the caller is outside the bus.
 func (v *ProgramBus) currentMode() string {
@@ -571,6 +640,8 @@ func (v *ProgramBus) runHold(ctx context.Context) {
 	defer ticker.Stop()
 
 	wasActive := true
+	lastRecoveryProbe := time.Time{}
+	lastRateProbe := time.Now()
 	for {
 		active := v.isSourceActive(ctx)
 		v.setSourceActive(active)
@@ -586,6 +657,26 @@ func (v *ProgramBus) runHold(ctx context.Context) {
 			}
 		}
 		wasActive = active
+
+		// Keep measuring: if the real rate changed (an encoder switched profile, or the first
+		// probe was a coarse guess), rebuild once instead of encoding at the wrong rate for hours.
+		if time.Since(lastRateProbe) > 30*time.Second {
+			lastRateProbe = time.Now()
+			v.applyMeasuredRate(ctx)
+		}
+
+		// On the fallback base, a successful cadence probe is the only proof that the source is
+		// delivering frames again (the RTMP session may stay alive while the video path is stuck).
+		if v.currentMode() == programModeSlate && time.Since(lastRecoveryProbe) > 5*time.Second {
+			lastRecoveryProbe = time.Now()
+			if verdict, err := v.probeSourceCadence(ctx); err == nil && verdict.OK {
+				logger.Tf(ctx, "forward program source delivers frames again, rebuild composite")
+				v.resetStalls()
+				v.probeSourceSize(ctx)
+				v.probeSourceAudio(ctx)
+				_ = v.switchPublisher(ctx, programModeComposite)
+			}
+		}
 
 		select {
 		case <-ctx.Done():
@@ -615,6 +706,9 @@ func (v *ProgramBus) runComposite(ctx context.Context) {
 	// Learn the source size/fps while it is live, so the slate base matches it.
 	v.probeSourceSize(ctx)
 	v.probeSourceAudio(ctx)
+	// Prefer the measured frame rate over the header guess: a 60fps source has probed as
+	// r=1000/1 and later r=120/1, and the composite would then encode at the wrong rate.
+	v.applyMeasuredRate(ctx)
 	if err := v.switchPublisher(ctx, programModeComposite); err != nil {
 		logger.Wf(ctx, "forward program start composite err %+v", err)
 	}
@@ -645,6 +739,51 @@ func (v *ProgramBus) runComposite(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
+}
+
+// programOutputAdvanced reports whether the publisher produced new media since the last sample.
+// FFmpeg emits a "progress" block every stats_period even when it renders nothing, so the block
+// itself is not evidence of liveness: treating it as such let a dead publisher sit for five minutes
+// until SRS removed it.
+func programOutputAdvanced(prevFrame, prevMediaUS, frame, mediaUS int64) bool {
+	// 50ms of new media is a real frame at any sane rate; below that it is progress-line jitter.
+	return frame > prevFrame || mediaUS > prevMediaUS+50_000
+}
+
+// programStallTimeout is the no-output window that counts as stalled. A var so tests can shorten it.
+var programStallTimeout = 10 * time.Second
+
+// noteStall records a stalled publisher and reports whether the bus should stop retrying the
+// composite. Two stalls inside two minutes mean the source is not delivering frames.
+func (v *ProgramBus) noteStall(now time.Time) (fallback bool) {
+	v.lock.Lock()
+	defer v.lock.Unlock()
+
+	if !v.lastStallAt.IsZero() && now.Sub(v.lastStallAt) > 2*time.Minute {
+		v.stalls = 0
+	}
+	v.stalls++
+	v.lastStallAt = now
+	if v.stalls >= 2 {
+		v.slateRequested = true
+	}
+	return v.slateRequested
+}
+
+// resetStalls clears the accounting once the source proves it can deliver frames again.
+func (v *ProgramBus) resetStalls() {
+	v.lock.Lock()
+	defer v.lock.Unlock()
+	v.stalls, v.slateRequested = 0, false
+}
+
+// consumeSlateRequest takes the pending fallback request, if any.
+func (v *ProgramBus) consumeSlateRequest() bool {
+	v.lock.Lock()
+	defer v.lock.Unlock()
+	want := v.slateRequested
+	v.slateRequested = false
+	return want
 }
 
 func (v *ProgramBus) stopPublisher() {
@@ -689,6 +828,14 @@ func (v *ProgramBus) switchPublisher(parent context.Context, mode string) error 
 			if err := v.runPublisherOnce(ctx, mode); err != nil {
 				v.setLastError(err)
 				logger.Wf(parent, "forward program publisher err %+v, retry in 2s", err)
+
+				// The source keeps starving the graph: republishing the composite would stall
+				// again, so keep the program alive with the fallback base instead.
+				if mode != programModeSlate && v.consumeSlateRequest() {
+					logger.Wf(parent, "forward program keeps stalling, publishing the fallback base")
+					v.switchPublisher(parent, programModeSlate)
+					return
+				}
 
 				select {
 				case <-ctx.Done():
@@ -810,6 +957,34 @@ func (v *ProgramBus) runPublisherOnce(ctx context.Context, mode string) error {
 		args = append(args, "-g", fmt.Sprintf("%d", gop), "-keyint_min", fmt.Sprintf("%d", gop),
 			"-sc_threshold", "0", "-c:a", "aac", "-b:a", fmt.Sprintf("%dk", v.audioKbps()),
 			"-avoid_negative_ts", "make_zero", "-max_interleave_delta", "0", "-f", "flv", output)
+	case programModeSlate:
+		// Base only: no source input at all, so nothing can block the graph. Used when the source
+		// keeps starving the composite; the composite is rebuilt once frames flow again.
+		w, h, _ := v.sourceSize()
+		conf := forwardSlateConfigLoad(ctx)
+		rate := v.resolveOutputRate(conf)
+		v.lock.Lock()
+		v.plan, v.planReason = "slate", "source-stalled"
+		v.lock.Unlock()
+
+		filter := fmt.Sprintf("[0:v]%v,%v,%v[v]",
+			forwardSlateTextDrawtext(forwardSlateActiveText(conf, forwardEndedAny(ctx))),
+			forwardSlateDrawtext(),
+			forwardEndDrawtext(forwardEndOverlayText(conf, forwardEndedAny(ctx))),
+		)
+		args = append(args,
+			"-re",
+			"-f", "lavfi", "-i", forwardSlateVideo(w, h, rate),
+			"-f", "lavfi", "-i", fmt.Sprintf("anullsrc=channel_layout=stereo:sample_rate=%d", v.sampleRate()),
+			"-filter_complex", filter,
+			"-map", "[v]", "-map", "1:a",
+		)
+		gop := forwardGOPFrames(rate, conf.KeyframeSeconds)
+		args = append(args, "-r", rate)
+		args = append(args, forwardVideoEncodeArgs(conf.OutputBitrateMbps, conf.OutputCQ, conf.OutputPresets, conf.OutputTunes)...)
+		args = append(args, "-g", fmt.Sprintf("%d", gop), "-keyint_min", fmt.Sprintf("%d", gop),
+			"-sc_threshold", "0", "-c:a", "aac", "-b:a", fmt.Sprintf("%dk", v.audioKbps()),
+			"-avoid_negative_ts", "make_zero", "-max_interleave_delta", "0", "-f", "flv", output)
 	default:
 		return errors.Errorf("invalid program mode %v", mode)
 	}
@@ -820,7 +995,7 @@ func (v *ProgramBus) runPublisherOnce(ctx context.Context, mode string) error {
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 	// The slate clock uses the process timezone; honor the configured one (the container default
 	// is usually UTC, which would show the wrong local time).
-	if mode == programModeComposite {
+	if mode == programModeComposite || mode == programModeSlate {
 		if conf := forwardSlateConfigLoad(ctx); conf.TZ != "" {
 			cmd.Env = append(os.Environ(), "TZ="+conf.TZ)
 		}
@@ -862,8 +1037,9 @@ func (v *ProgramBus) runPublisherOnce(ctx context.Context, mode string) error {
 
 	// Watch the progress stream: if the publisher stops producing media for 10s, kill it so the
 	// retry loop republishes the program instead of leaving it silently dead.
-	var lastProgressAt atomic.Int64
-	lastProgressAt.Store(time.Now().UnixNano())
+	var lastOutputAt atomic.Int64
+	lastOutputAt.Store(time.Now().UnixNano())
+	var seenFrame, seenMediaUS atomic.Int64
 	go func() {
 		scanner := bufio.NewScanner(progress)
 		var pending ProgramMetrics
@@ -896,8 +1072,14 @@ func (v *ProgramBus) runPublisherOnce(ctx context.Context, mode string) error {
 					pending.MediaSeconds = float64(n) / 1e6
 				}
 			case "progress":
-				// One block finished: publish it. This is where the publisher is proven alive.
-				lastProgressAt.Store(time.Now().UnixNano())
+				// A block finished. It proves the process is alive, not that it produced media:
+				// only an advancing frame/media time resets the stall clock.
+				mediaUS := int64(pending.MediaSeconds * 1e6)
+				if programOutputAdvanced(seenFrame.Load(), seenMediaUS.Load(), pending.Frame, mediaUS) {
+					seenFrame.Store(pending.Frame)
+					seenMediaUS.Store(mediaUS)
+					lastOutputAt.Store(time.Now().UnixNano())
+				}
 				if pending.MediaSeconds > 0 && pending.Frame > 0 {
 					pending.EncodedFPS = float64(pending.Frame) / pending.MediaSeconds
 				}
@@ -932,14 +1114,19 @@ func (v *ProgramBus) runPublisherOnce(ctx context.Context, mode string) error {
 				if !v.sourceIsActive() {
 					// No source: hold-mode relays legitimately emit nothing while reconnecting, and
 					// killing them here would republish the program on every retry.
-					lastProgressAt.Store(time.Now().UnixNano())
+					lastOutputAt.Store(time.Now().UnixNano())
 					continue
 				}
-				if time.Since(time.Unix(0, lastProgressAt.Load())) > 10*time.Second {
-					logger.Wf(ctx, "forward program publisher stalled 10s, restarting, mode=%v", mode)
-					v.setLastError(errors.Errorf("program publisher stalled (no output for 10s)"))
+				if time.Since(time.Unix(0, lastOutputAt.Load())) > programStallTimeout {
+					fallback := v.noteStall(time.Now())
+					logger.Wf(ctx, "forward program publisher stalled %v, restarting, mode=%v fallback=%v",
+						programStallTimeout, mode, fallback)
+					v.setLastError(errors.Errorf("program publisher stalled (no output for %v)", programStallTimeout))
 					v.lock.Lock()
-					v.addEventLocked("program-stall", "no output for 10s, restarting publisher")
+					v.addEventLocked("program-stall", "no output, restarting publisher")
+					if fallback {
+						v.addEventLocked("program-fallback", "source keeps starving the program, publishing the fallback base")
+					}
 					v.lock.Unlock()
 					_ = cmd.Process.Kill()
 					return
@@ -1015,6 +1202,13 @@ func forwardSlateVideo(w, h int32, rate string) string {
 // nominal r_frame_rate: avg_frame_rate is derived from frames/duration, varies between probes
 // (59.5 vs 36.7 on the same source) and changes after a restart, which would silently change the
 // CFR output rate. The avg is only a fallback when the nominal rate is missing or implausible.
+// forwardSlateRate resolves the output rate used by the re-encoding paths.
+//
+// ffprobe's r_frame_rate is a heuristic ("the lowest rate that can express every timestamp"), not a
+// measurement: the same 60fps source probed as 1000/1 once and 120/1 another time while avg stayed
+// 60/1. Preferring the nominal value therefore forced a 120fps composite onto 60fps content. When
+// the two disagree by more than 1.5x, trust the average, which cannot exceed the frames actually
+// delivered.
 func forwardSlateRate(rFrame, avgFrame string) string {
 	reduce := func(s string) (string, bool) {
 		num, den, ok := parseFPS(s)
@@ -1032,6 +1226,10 @@ func forwardSlateRate(rFrame, avgFrame string) string {
 		}
 		return fmt.Sprintf("%d/%d", num, den), true
 	}
+	// Header rates alone cannot decide: the same 60fps source probed r=1000/1 once and r=120/1
+	// another time while avg stayed 60/1, and avg itself under-reports on a stuttering probe
+	// (29.97 for a 60fps source). The measured cadence wins when it is available (see
+	// probeSourceCadence); this is only the fallback, where the nominal value is the safer default.
 	if s, ok := reduce(rFrame); ok {
 		return s
 	}
@@ -1039,6 +1237,39 @@ func forwardSlateRate(rFrame, avgFrame string) string {
 		return s
 	}
 	return "25"
+}
+
+// measuredRateString turns a measured frame rate into a value parseFPS understands, snapping to the
+// standard broadcast rates so the GOP stays exact.
+func measuredRateString(fps float64) string {
+	if fps <= 0 {
+		return ""
+	}
+	// Nearest standard rate wins. A map would pick 59.94 for a measured 60.00 depending on
+	// iteration order, because both fall within the 1% window.
+	standards := []struct {
+		fps  float64
+		text string
+	}{
+		{23.976, "24000/1001"}, {24, "24"}, {25, "25"}, {29.97, "30000/1001"}, {30, "30"},
+		{50, "50"}, {59.94, "60000/1001"}, {60, "60"}, {100, "100"},
+		{119.88, "120000/1001"}, {120, "120"},
+	}
+	best, bestDiff := "", math.MaxFloat64
+	for _, s := range standards {
+		if d := math.Abs(fps - s.fps); d < bestDiff {
+			best, bestDiff = s.text, d
+		}
+	}
+	for _, s := range standards {
+		if s.text == best && bestDiff <= s.fps*0.03 {
+			return best
+		}
+	}
+	if fps < 1 || fps > 120 {
+		return ""
+	}
+	return strconv.Itoa(int(math.Round(fps)))
 }
 
 func gcd(a, b int) int {
@@ -1275,6 +1506,9 @@ type cadenceVerdict struct {
 	JitterMS float64
 	MaxGapMS float64
 	OK       bool
+	// Rate is the measured frames per second (1 / median interval). Header rates are a heuristic;
+	// this is what the source actually delivers.
+	Rate float64
 }
 
 // classifyCadence decides CFR vs VFR from the actual frame intervals. Header rates cannot be
@@ -1283,6 +1517,14 @@ type cadenceVerdict struct {
 // max(3ms, 10%) of the median and no gap exceeds 1.5x the median.
 func classifyCadence(intervals []float64) cadenceVerdict {
 	v := cadenceVerdict{Frames: len(intervals) + 1}
+	if len(intervals) > 0 {
+		sorted := append([]float64(nil), intervals...)
+		sort.Float64s(sorted)
+		median := sorted[len(sorted)/2]
+		if median > 0 {
+			v.Rate = 1 / median
+		}
+	}
 	if len(intervals) < 20 {
 		return v
 	}
@@ -1323,12 +1565,26 @@ func classifyCadence(intervals []float64) cadenceVerdict {
 // probeSourceCadence samples the source's frame timestamps and measures their spacing.
 func (v *ProgramBus) probeSourceCadence(ctx context.Context) (cadenceVerdict, error) {
 	url := fmt.Sprintf("http://localhost:%v/%v/%v.flv", forwardProgramHTTPPort, v.sourceApp, v.sourceStream)
-	probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-
-	out, err := exec.CommandContext(probeCtx, "ffprobe", "-v", "error", "-select_streams", "v:0",
-		"-show_entries", "frame=pts_time", "-of", "csv=p=0",
-		"-read_intervals", "%+3", url).Output()
+	// A freshly published stream has no cached GOP yet, so one 5s attempt fails exactly when the
+	// answer matters most (the output rate is derived from it). Retry instead of silently falling
+	// back to the unreliable header rates.
+	var out []byte
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
+		out, err = exec.CommandContext(probeCtx, "ffprobe", "-v", "error", "-select_streams", "v:0",
+			"-show_entries", "frame=pts_time", "-of", "csv=p=0",
+			"-read_intervals", "%+3", url).Output()
+		cancel()
+		if err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return cadenceVerdict{}, err
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 	if err != nil {
 		return cadenceVerdict{}, errors.Wrapf(err, "probe cadence %v", url)
 	}

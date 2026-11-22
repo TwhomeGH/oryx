@@ -1550,13 +1550,21 @@ func (v *ForwardTask) markFailure(err error) time.Duration {
 }
 
 func (v *ForwardTask) markHealthy() {
+	// Resolve the bus BEFORE taking the task lock: programBus() takes the same lock, so calling it
+	// while holding it deadlocks the task (this hung the health-state unit test for its full timeout).
+	var inactiveFor time.Duration
+	hasBus := false
+	if bus := v.programBus(); bus != nil {
+		inactiveFor, hasBus = bus.sourceInactiveFor(), true
+	}
+
 	v.lock.Lock()
 	defer v.lock.Unlock()
 	if v.ConsecutiveFailures > 0 {
 		// Include how long the downstream was frozen: the event is the only trace left of an outage
 		// that the downstream platform never saw.
-		if bus := v.programBus(); bus != nil {
-			v.addEventLocked("source-back", fmt.Sprintf("resumed after %v", bus.sourceInactiveFor().Round(time.Second)))
+		if hasBus {
+			v.addEventLocked("source-back", fmt.Sprintf("resumed after %v", inactiveFor.Round(time.Second)))
 		} else {
 			v.addEventLocked("source-back", "resumed after failure")
 		}

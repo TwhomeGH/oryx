@@ -866,7 +866,9 @@
         "hopQueue": "播放佇列上限 {{sec}} 秒",
         "hopPlayLatency": "批次窗口 {{ms}}ms",
         "hopDestinationUnknown": "平台端與觀眾端緩衝無法從這裡量測",
-        "driftRateSampling": "取樣中（5 分鐘後穩定）"
+        "driftRateSampling": "取樣中（5 分鐘後穩定）",
+        "planSlate": "備援畫面（來源停滯）",
+        "noteSourceStalled": "來源持續不送影格，先維持備援畫面"
       },
       "statusTitle": "转播状态",
       "statusShort": "转播",

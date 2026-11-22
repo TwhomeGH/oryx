@@ -161,7 +161,9 @@
         "hopQueue": "play queue ceiling {{sec}}s",
         "hopPlayLatency": "batch window {{ms}}ms",
         "hopDestinationUnknown": "destination platform + viewer buffer not measurable from here",
-        "driftRateSampling": "sampling (rate settles after 5 min)"
+        "driftRateSampling": "sampling (rate settles after 5 min)",
+        "planSlate": "fallback base (source stalled)",
+        "noteSourceStalled": "source stopped delivering frames; holding the fallback base"
       },
       "statusTitle": "Forward status",
       "statusShort": "Forward",

@@ -55,6 +55,7 @@ export default function ForwardProgress({log, metrics, events, logs, encoder, ff
     repair: t('forward.progress.planRepair'),
     cfr: t('forward.progress.planCfr'),
     composite: t('forward.progress.planComposite'),
+    slate: t('forward.progress.planSlate'),
   }[p] || p || '—');
   // The verdict is measured, so show the measurement: jitter for a CFR source, the largest hole
   // for a VFR one. A label without its evidence is not verifiable.
@@ -72,6 +73,7 @@ export default function ForwardProgress({log, metrics, events, logs, encoder, ff
     'auto-repair': t('forward.progress.noteAutoRepair'),
     'auto-vfr': t('forward.progress.noteAutoVfr'),
     composite: t('forward.progress.noteComposite'),
+    'source-stalled': t('forward.progress.noteSourceStalled'),
   }[n] || n || '');
   const progress = parseForwardProgress(log);
   // Hardware encoders (NVENC/VAAPI/QSV/AMF/VideoToolbox) vs software (libx264).
