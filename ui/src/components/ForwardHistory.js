@@ -81,6 +81,10 @@ export default function ForwardHistory({platform}) {
   const drift = stats('drift');
   const fps = stats('fps');
   const kbps = stats('kbps');
+  // The delivery lag only exists when both the program and the fanout reported media time; old or
+  // partial samples have no value, and rendering those as 0 would claim "no delay".
+  const hasLag = samples.some(s => typeof s.lag === 'number' && s.lag > 0);
+  const lag = hasLag ? stats('lag') : null;
   // Fixed scale first; only widen when a sample genuinely exceeds it.
   const driftMin = Math.min(-1, Math.floor(drift.min));
   const driftMax = Math.max(1, Math.ceil(drift.max));
@@ -88,6 +92,10 @@ export default function ForwardHistory({platform}) {
   const fpsMax = Math.max(65, Math.ceil(fps.max));
   const kbpsMin = Math.floor(Math.min(kbps.min * 0.9, kbps.avg * 0.8) / 100) * 100;
   const kbpsMax = Math.ceil(Math.max(kbps.max * 1.1, kbps.avg * 1.2) / 100) * 100;
+  // Fixed 0-3s window with 0-2s marked safe: the hop is measured in tenths of a second, and a
+  // number above 3s already means the fanout fell more than a queue behind the program.
+  const lagMin = 0;
+  const lagMax = Math.max(3, Math.ceil(lag ? lag.max : 0));
   const first = samples[0].t?.slice(11, 19);
   const last = samples[samples.length - 1].t?.slice(11, 19);
 
@@ -117,6 +125,7 @@ export default function ForwardHistory({platform}) {
           {row(t('forward.history.drift'), 'drift', '#dc3545', driftMin, driftMax, [-0.5, 0.5], 's')}
           {row(t('forward.history.fps'), 'fps', '#0d6efd', fpsMin, fpsMax, [59, 61], '')}
           {row(t('forward.history.bitrate'), 'kbps', '#198754', kbpsMin, kbpsMax, null, 'k')}
+          {hasLag && row(t('forward.history.lag'), 'lag', '#fd7e14', lagMin, lagMax, [0, 2], 's')}
         </tbody>
       </table>
       <div className="small text-muted">

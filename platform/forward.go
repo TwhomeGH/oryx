@@ -940,7 +940,6 @@ type ForwardTask struct {
 	// The first valid progress sample of the current fanout run, to measure media-clock drift.
 	metricsFirstSec float64
 	metricsFirstAt  time.Time
-	lastMetricAt    time.Time
 	lastDrift       float64
 	timestampJump   bool
 	// The diagnostics timeline and recent FFmpeg logs (bounded rings).
@@ -1173,21 +1172,6 @@ func (v *ForwardTask) updateFrame(frame string) {
 		}
 		v.lastDrift = drift
 		v.metrics = progress
-		// Sample the history every 5s so the UI can chart drift/fps/no-output over time. The list
-		// is bounded to one hour (720 samples at 5s).
-		// The history is optional (unit tests construct a task without Redis); skip when absent.
-		if rdb != nil && time.Since(v.lastMetricAt) >= 5*time.Second {
-			v.lastMetricAt = now
-			if b, err := json.Marshal(map[string]interface{}{
-				"t": now.Format(time.RFC3339), "fps": progress.fps, "kbps": progress.bitrateKbps,
-				"drift": progress.mediaSec - time.Since(v.metricsFirstAt).Seconds(),
-				"noOut": 0, "frame": progress.frame,
-			}); err == nil {
-				key := fmt.Sprintf("%v:%v", SRS_FORWARD_METRICS, v.Platform)
-				rdb.LPush(context.Background(), key, string(b))
-				rdb.LTrim(context.Background(), key, 0, 719)
-			}
-		}
 	}
 }
 
@@ -1290,6 +1274,61 @@ func (v *ForwardTask) queryStatus() ForwardTaskStatus {
 	}
 
 	return status
+}
+
+// superviseForwardHistory samples the run every 5s for the pipeline charts. It samples from the task
+// (not from the fanout's progress line) because one of the series - the delivery lag - compares the
+// program's media time with the fanout's, and the fanout alone cannot see the program.
+func (v *ForwardTask) superviseForwardHistory(ctx context.Context) {
+	if rdb == nil {
+		return
+	}
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if !v.forwarding() {
+			continue
+		}
+
+		var ps *ProgramStatus
+		if bus := v.programBus(); bus != nil {
+			s := bus.queryStatus()
+			ps = &s
+		}
+
+		v.lock.Lock()
+		m := v.queryMetrics(ps)
+		v.lock.Unlock()
+		if m == nil {
+			continue
+		}
+
+		// "t" is the wall clock (the chart's x axis is a time of day); the media position gets its
+		// own field so a 00:00:02.27 value can never be mistaken for a timestamp.
+		sample := map[string]interface{}{
+			"t": time.Now().Format(time.RFC3339), "media": m.MediaSecond,
+			"fps": m.OutputFPS, "kbps": m.BitrateKbps,
+			"drift": m.MediaClockDrift, "noOut": m.NoOutputSeconds, "frame": m.Frame,
+		}
+		// Only a measured lag is recorded: zeros would read as "no delay", which is a claim the
+		// platform cannot make.
+		if m.FanoutLagSec > 0 {
+			sample["lag"] = m.FanoutLagSec
+		}
+		b, err := json.Marshal(sample)
+		if err != nil {
+			continue
+		}
+		key := fmt.Sprintf("%v:%v", SRS_FORWARD_METRICS, v.Platform)
+		rdb.LPush(ctx, key, string(b))
+		rdb.LTrim(ctx, key, 0, 719)
+	}
 }
 
 // forwardActive reports whether the target is doing something a record should cover: forwarding, or
@@ -1729,6 +1768,7 @@ func (v *ForwardTask) Run(ctx context.Context) error {
 	// run is in progress, and any bookkeeping written there only ever saw the state after the fact
 	// (which is why the 2026-11-22 failure left no record at all).
 	go v.superviseForwardSession(ctx)
+	go v.superviseForwardHistory(ctx)
 	// Capture the ORIGINAL source timestamps for every publishing burst. A CFR transcode destroys
 	// them, so these files are how the source's real cadence can still be traced afterwards.
 	go v.superviseTimingCapture(ctx)
