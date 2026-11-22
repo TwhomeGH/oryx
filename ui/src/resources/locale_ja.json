@@ -607,7 +607,9 @@
         "hopDestinationUnknown": "配信先プラットフォームと視聴側バッファはここからは測定できません",
         "driftRateSampling": "測定中（5 分で安定）",
         "planSlate": "代替映像（ソース停止）",
-        "noteSourceStalled": "ソースがフレームを送らないため代替映像を維持"
+        "noteSourceStalled": "ソースがフレームを送らないため代替映像を維持",
+        "avSyncPending": "番組 A/V：配送オフセット {{offset}} ms · クロック乖離を計測中（{{samples}} 回）",
+        "avSync": "番組 A/V：配送オフセット {{offset}} ms · クロック乖離 {{skew}} ms/分（{{samples}} 回）"
       },
       "statusTitle": "転送ステータス",
       "statusShort": "転送",

@@ -228,6 +228,19 @@ type ProgramBus struct {
 	plan       string
 	planReason string
 
+	// Measured program A/V offset samples (the last few, to compute a trend).
+	avSamples []avOffsetSample
+	avOffset  float64
+	avSkew    float64
+	avDrift   float64
+	// Baseline for the cumulative clock comparison. One 5s window is meaningless (audio packets are
+	// ~21ms apart, so its span quantises to +/-250ms/min); comparing cumulative spans since the first
+	// probe makes the quantisation negligible.
+	avSince      time.Time
+	avFirstAudio float64
+	avFirstVideo float64
+	avAt         time.Time
+
 	// Stall accounting. A single stall is worth a retry; two within two minutes mean the source
 	// keeps starving the filter graph, so the bus degrades to the base-only publisher.
 	stalls         int
@@ -329,7 +342,14 @@ type ProgramStatus struct {
 	LastSwitchAt   string
 	// ProgramMetrics is the publisher's own progress, so the transcode cost is measurable.
 	ProgramMetrics *ProgramMetrics
-	LastError      string
+	// AVOffsetMS is the measured audio/video offset of the program stream: how far the picture sits
+	// from the sound. None of the clock metrics can see this, so without it a desync is invisible.
+	AVOffsetMS    float64
+	AVSkewPerMin  float64
+	AVDriftPerMin float64
+	AVSamples     int
+	AVUpdatedAt   string
+	LastError     string
 	// Plan is the resolved timeline plan (copy/repair/cfr) and PlanReason why it was chosen.
 	Plan       string
 	PlanReason string
@@ -576,6 +596,10 @@ func (v *ProgramBus) queryStatus() ProgramStatus {
 		LastError:       v.lastError,
 		Plan:            v.plan,
 		PlanReason:      v.planReason,
+		AVOffsetMS:      v.avOffset,
+		AVSkewPerMin:    v.avDrift,
+		AVDriftPerMin:   v.avDrift,
+		AVSamples:       len(v.avSamples),
 		LastErrorAt:     v.lastErrorAt,
 		AttemptAt:       v.attemptAt,
 		Reconnects:      v.reconnects,
@@ -595,6 +619,9 @@ func (v *ProgramBus) queryStatus() ProgramStatus {
 	if v.lastReconnectAt != nil {
 		status.LastReconnectAt = v.lastReconnectAt.Format(time.RFC3339)
 	}
+	if !v.avAt.IsZero() {
+		status.AVUpdatedAt = v.avAt.Format(time.RFC3339)
+	}
 	status.Events = append([]ForwardEvent(nil), v.events...)
 	return status
 }
@@ -613,6 +640,7 @@ func (v *ProgramBus) isSourceActive(ctx context.Context) bool {
 // Run keeps the program published. The failover mode decides how a source outage is handled.
 func (v *ProgramBus) Run(ctx context.Context) {
 	ctx = logger.WithContext(ctx)
+	go v.superviseAVOffset(ctx)
 	logger.Tf(ctx, "forward program bus run, %v", v.String())
 
 	if v.failoverMode() == forwardFailoverSlate {
@@ -738,6 +766,236 @@ func (v *ProgramBus) runComposite(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
+	}
+}
+
+// avOffsetSample is one measured offset, kept so a trend can be computed. A single number says
+// "the picture is 40ms off now"; the slope says "it is drifting 60ms per minute" - the latter is
+// what actually becomes visible to a viewer.
+type avOffsetSample struct {
+	at       time.Time
+	offsetMS float64
+}
+
+// avDeliveryOffsetMS is the median of "audio PTS minus video PTS" at the moment each frame arrives.
+// It is NOT the lip-sync offset: the comparison is against the newest delivered audio packet, so its
+// absolute value carries a fraction-of-an-audio-frame bias and cannot see a constant content offset.
+// It is a gross-stall check (audio stops advancing while video continues).
+func avDeliveryOffsetMS(video, audio []float64) (float64, bool) {
+	if len(video) < 3 || len(audio) < 3 {
+		return 0, false
+	}
+	sort.Float64s(video)
+	sort.Float64s(audio)
+
+	offsets := make([]float64, 0, len(video))
+	ai := 0
+	lastAudio := 0.0
+	haveAudio := false
+	for _, vpts := range video {
+		for ai < len(audio) && audio[ai] <= vpts {
+			lastAudio, haveAudio = audio[ai], true
+			ai++
+		}
+		if haveAudio {
+			// audio - video, matching the diagnostics page's sign convention.
+			offsets = append(offsets, (lastAudio-vpts)*1000)
+		}
+	}
+	if len(offsets) < 3 {
+		return 0, false
+	}
+	sort.Float64s(offsets)
+	return offsets[len(offsets)/2], true
+}
+
+// avClockSkewPerMin compares how far each track's timeline advanced since the first probe. Equal
+// advances (0) mean the clocks stay locked; a sustained non-zero value accumulates into visible
+// desynchronisation, which is exactly the failure a re-encode can introduce. At least one minute of
+// baseline is required so packet quantisation stays in the low single digits of ms/min.
+func avClockSkewPerMin(audioFirst, audioLast, videoFirst, videoLast, wallMinutes float64) (float64, bool) {
+	if wallMinutes < 1 || audioLast <= audioFirst || videoLast <= videoFirst {
+		return 0, false
+	}
+	audioSpan := audioLast - audioFirst
+	videoSpan := videoLast - videoFirst
+	// A track that advanced less than half of the elapsed time is stalled, not slower; reporting it
+	// as a rate difference would point at the wrong fault.
+	wallSec := wallMinutes * 60
+	if audioSpan < wallSec*0.5 || videoSpan < wallSec*0.5 {
+		return 0, false
+	}
+	return (audioSpan - videoSpan) / wallMinutes * 1000, true
+}
+
+// avPercentile interpolates a sorted slice. Local copy so the program bus stays independent of the
+// diagnostics page's helpers.
+func avPercentile(sorted []float64, p float64) float64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	pos := p * float64(len(sorted)-1)
+	lo := int(pos)
+	hi := lo + 1
+	if hi >= len(sorted) {
+		return sorted[len(sorted)-1]
+	}
+	frac := pos - float64(lo)
+	return sorted[lo]*(1-frac) + sorted[hi]*frac
+}
+
+// superviseAVOffset keeps one long-lived ffprobe on the program stream and derives the A/V clock
+// comparison from it every 30s.
+//
+// The probe must be long-lived: SRS serves each new FLV consumer from its cached start, so separate
+// short probes all report timestamps near 0..5s and a cross-probe comparison can never detect drift
+// (a bug that made the metric silently report nothing). One consumer per publisher lifetime also
+// keeps the cost to a single extra demux stream.
+func (v *ProgramBus) superviseAVOffset(ctx context.Context) {
+	for ctx.Err() == nil {
+		if v.currentMode() == programModeIdle {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Second):
+			}
+			continue
+		}
+		v.captureAVOffset(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// captureAVOffset reads packet timestamps until the publisher goes away, then returns so the caller
+// can start a fresh capture (a new publisher means a new timeline and a new baseline).
+func (v *ProgramBus) captureAVOffset(ctx context.Context) {
+	url := fmt.Sprintf("http://localhost:%v/%v/%v.flv", forwardProgramHTTPPort, v.programApp, v.programStream)
+	cmd := exec.CommandContext(ctx, "ffprobe", "-v", "error",
+		"-show_entries", "packet=codec_type,pts_time", "-of", "csv=p=0", url)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		logger.Wf(ctx, "forward program av capture pipe err %+v", err)
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		logger.Wf(ctx, "forward program av capture start err %+v", err)
+		return
+	}
+	defer func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		_ = cmd.Wait()
+	}()
+
+	var firstAudio, firstVideo, lastAudio, lastVideo float64
+	var seenAudio, seenVideo bool
+	var hadBaseline bool
+	var recentAudio, recentVideo []float64
+	lastSample := time.Now()
+
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		parts := strings.Split(strings.TrimSpace(scanner.Text()), ",")
+		if len(parts) < 2 {
+			continue
+		}
+		pts, err := strconv.ParseFloat(parts[1], 64)
+		if err != nil {
+			continue
+		}
+		switch parts[0] {
+		case "video":
+			if !seenVideo {
+				firstVideo, seenVideo = pts, true
+			}
+			lastVideo = pts
+			recentVideo = append(recentVideo, pts)
+		case "audio":
+			if !seenAudio {
+				firstAudio, seenAudio = pts, true
+			}
+			lastAudio = pts
+			recentAudio = append(recentAudio, pts)
+		default:
+			continue
+		}
+		// Keep ~10s of each track: the delivery offset is a 5s measurement and pruning by pts keeps
+		// the buffers independent of the stream's frame rate.
+		recentVideo = prunePTS(recentVideo, lastVideo-10)
+		recentAudio = prunePTS(recentAudio, lastAudio-10)
+
+		if !hadBaseline && seenAudio && seenVideo {
+			hadBaseline = true
+			v.lock.Lock()
+			v.avSince = time.Now()
+			v.avFirstAudio, v.avFirstVideo = firstAudio, firstVideo
+			v.lock.Unlock()
+			logger.Tf(ctx, "forward program av baseline set, audio=%v video=%v", firstAudio, firstVideo)
+		}
+
+		if hadBaseline && time.Since(lastSample) >= 30*time.Second {
+			lastSample = time.Now()
+			v.recordAVOffset(ctx, recentVideo, recentAudio, firstAudio, lastAudio, firstVideo, lastVideo)
+		}
+	}
+}
+
+// prunePTS drops samples at or below cutoff, keeping the slice allocation.
+func prunePTS(pts []float64, cutoff float64) []float64 {
+	i := 0
+	for i < len(pts) && pts[i] <= cutoff {
+		i++
+	}
+	if i == 0 {
+		return pts
+	}
+	return append(pts[:0], pts[i:]...)
+}
+
+// recordAVOffset stores one measurement and alerts when the picture and the sound have diverged.
+func (v *ProgramBus) recordAVOffset(ctx context.Context, video, audio []float64,
+	firstAudio, lastAudio, firstVideo, lastVideo float64) {
+	delivery, ok := avDeliveryOffsetMS(video, audio)
+	if !ok {
+		logger.Tf(ctx, "forward program av delivery no verdict, video=%v audio=%v", len(video), len(audio))
+		return
+	}
+
+	v.lock.Lock()
+	wallMinutes := time.Since(v.avSince).Minutes()
+	skew, haveSkew := avClockSkewPerMin(firstAudio, lastAudio, firstVideo, lastVideo, wallMinutes)
+	if haveSkew && wallMinutes >= 2 {
+		v.avSamples = append(v.avSamples, avOffsetSample{at: time.Now(), offsetMS: skew})
+		if len(v.avSamples) > 10 {
+			v.avSamples = v.avSamples[len(v.avSamples)-10:]
+		}
+		v.avSkew, v.avDrift = skew, skew
+	}
+	v.avOffset = delivery
+	v.avAt = time.Now()
+	samples, drift := len(v.avSamples), v.avDrift
+	app, stream := v.sourceApp, v.sourceStream
+	v.lock.Unlock()
+
+	if haveSkew {
+		logger.Tf(ctx, "forward program av skew %v ms/min (wall=%v min)", skew, wallMinutes)
+	} else {
+		logger.Tf(ctx, "forward program av no skew verdict, wall=%v min", wallMinutes)
+	}
+
+	// 100ms/min of accumulated divergence becomes visible within minutes; 200ms of delivery skew
+	// means one track has effectively stopped relative to the other.
+	if haveSkew && ((samples >= 2 && math.Abs(drift) > 100) || math.Abs(delivery) > 200) {
+		go emitForwardAlert(context.Background(), ForwardAlert{
+			Platform: "", Label: "節目源", Kind: "av-desync", Severity: "critical",
+			Message: fmt.Sprintf("節目源 %v/%v 音畫時鐘分歧 %.0f ms/分（交貨偏移 %.0f ms）", app, stream, skew, delivery),
+		})
 	}
 }
 

@@ -646,6 +646,16 @@ func (v *ForwardWorker) Handle(ctx context.Context, handler *http.ServeMux) erro
 					if pm := status.ProgramMetrics; pm != nil && pm.UpdatedAt != "" {
 						elem["programMetrics"] = pm
 					}
+					// Measured A/V sync of the program. Sent only after a probe produced a verdict, so
+					// the UI can never show a fabricated 0 as if it had been measured.
+					// Sent as soon as an offset exists: the UI shows "sampling" until enough baseline has
+					// accumulated for a trustworthy skew, instead of a number that moves by tens of ms.
+					if status.ProgramAVUpdatedAt != "" {
+						elem["programAVOffsetMS"] = status.ProgramAVOffsetMS
+						elem["programAVSkewPerMin"] = status.ProgramAVSkewPerMin
+						elem["programAVSamples"] = status.ProgramAVSamples
+						elem["programAVUpdatedAt"] = status.ProgramAVUpdatedAt
+					}
 					elem["programSwitches"] = status.ProgramSwitches
 					if status.ProgramPlan != "" {
 						elem["programPlan"] = status.ProgramPlan
@@ -1034,24 +1044,30 @@ type ForwardTaskStatus struct {
 	ProgramSourceJitter float64
 	ProgramSourceGapMS  float64
 	// ProgramMetrics is the publisher's own progress, so the transcode cost is measurable.
-	ProgramMetrics      *ProgramMetrics
-	ProgramArgs         string
-	ProgramLogs         []string
-	ProgramSwitches     int
-	Encoder             string
-	FFmpegArgs          string
-	Frame               string
-	FrameUpdate         string
-	Start               string
-	Ready               string
-	LastError           string
-	LastErrorAt         string
-	NextRetryAt         string
-	RestartCount        int
-	ConsecutiveFailures int
-	Metrics             *ForwardMetrics
-	Events              []ForwardEvent
-	Logs                []string
+	ProgramMetrics *ProgramMetrics
+	// Measured program A/V offset: the one signal the clock metrics cannot see.
+	ProgramAVOffsetMS    float64
+	ProgramAVSkewPerMin  float64
+	ProgramAVDriftPerMin float64
+	ProgramAVSamples     int
+	ProgramAVUpdatedAt   string
+	ProgramArgs          string
+	ProgramLogs          []string
+	ProgramSwitches      int
+	Encoder              string
+	FFmpegArgs           string
+	Frame                string
+	FrameUpdate          string
+	Start                string
+	Ready                string
+	LastError            string
+	LastErrorAt          string
+	NextRetryAt          string
+	RestartCount         int
+	ConsecutiveFailures  int
+	Metrics              *ForwardMetrics
+	Events               []ForwardEvent
+	Logs                 []string
 }
 
 // ForwardEvent is one entry of the diagnostics timeline (task or program).
@@ -1248,6 +1264,9 @@ func (v *ForwardTask) queryStatus() ForwardTaskStatus {
 			status.ProgramSourceGapMS = ps.SourceMaxGapMS
 			status.ProgramSourceRate = ps.SourceRate
 			status.ProgramMetrics = ps.ProgramMetrics
+			status.ProgramAVOffsetMS, status.ProgramAVSkewPerMin = ps.AVOffsetMS, ps.AVSkewPerMin
+			status.ProgramAVDriftPerMin, status.ProgramAVSamples = ps.AVDriftPerMin, ps.AVSamples
+			status.ProgramAVUpdatedAt = ps.AVUpdatedAt
 			status.ProgramArgs = ps.Args
 			status.ProgramLogs = ps.Logs
 		}

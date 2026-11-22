@@ -45,7 +45,7 @@ function Sparkline({data}) {
  *   log, the metrics object, and the diagnostics timeline / recent logs of the target.
  * @returns {React.ReactElement} Local progress summary and raw diagnostics.
  */
-export default function ForwardProgress({log, metrics, events, logs, encoder, ffmpegArgs, programSourceRate, programSourceCFR, programSourceJitterMS, programSourceMaxGapMS, programPlan, programPlanReason, programLastError, programLogs, programArgs, programMetrics}) {
+export default function ForwardProgress({log, metrics, events, logs, encoder, ffmpegArgs, programSourceRate, programSourceCFR, programSourceJitterMS, programSourceMaxGapMS, programPlan, programPlanReason, programLastError, programLogs, programArgs, programMetrics, programAVOffsetMS, programAVSkewPerMin, programAVSamples}) {
   const {t} = useTranslation();
 
   // The program timeline plan is a code (copy/repair/cfr/composite) with a reason code; translate
@@ -75,6 +75,25 @@ export default function ForwardProgress({log, metrics, events, logs, encoder, ff
     composite: t('forward.progress.noteComposite'),
     'source-stalled': t('forward.progress.noteSourceStalled'),
   }[n] || n || '');
+
+  // Measured program A/V sync. The delivery offset alone cannot prove sync (it is only meaningful
+  // modulo an audio frame), so the clock divergence per minute is shown beside it - that is the
+  // number that predicts visible desync.
+  const avSync = (offset, skew, samples) => {
+    if (!samples || typeof offset !== 'number') return null;
+    // The first verdict rests on a one-minute baseline, where packet quantisation still shows up as
+    // tens of ms/min. Saying "sampling" is more honest than printing a number that will move.
+    if (samples < 2) {
+      return {text: t('forward.progress.avSyncPending', {offset: offset.toFixed(0), samples}), className: 'text-muted'};
+    }
+    const bad = Math.abs(skew || 0) > 100 || Math.abs(offset) > 200;
+    return {
+      text: t('forward.progress.avSync', {offset: offset.toFixed(0), skew: (skew || 0).toFixed(1), samples}),
+      className: bad ? 'text-danger' : 'text-muted',
+    };
+  };
+  const av = avSync(programAVOffsetMS, programAVSkewPerMin, programAVSamples);
+
   const progress = parseForwardProgress(log);
   // Hardware encoders (NVENC/VAAPI/QSV/AMF/VideoToolbox) vs software (libx264).
   const encHardware = /nvenc|vaapi|qsv|amf|videotoolbox/.test(encoder || '');
@@ -122,6 +141,7 @@ export default function ForwardProgress({log, metrics, events, logs, encoder, ff
         <span className="text-muted"> · {t('forward.progress.driftLeadHint')}</span>
       </div>
       {(metrics.fanoutLagSec !== undefined || metrics.srsQueueLimitSec) && <div className="mt-1">
+  {av && <div className={'small mt-1 ' + av.className}>{av.text}</div>}
         {t('forward.progress.delivery')}:
         {metrics.fanoutLagSec !== undefined && <> {t('forward.progress.hopProgramFanout')} {fmt(metrics.fanoutLagSec)}s</>}
         {metrics.srsQueueLimitSec ? <> · {t('forward.progress.hopQueue', {sec: metrics.srsQueueLimitSec})}</> : null}

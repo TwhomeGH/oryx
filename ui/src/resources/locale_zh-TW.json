@@ -868,7 +868,9 @@
         "hopDestinationUnknown": "平臺端與觀眾端緩衝無法從這裡量測",
         "driftRateSampling": "取樣中（5 分鐘後穩定）",
         "planSlate": "備援畫面（來源停滯）",
-        "noteSourceStalled": "來源持續不送影格，先維持備援畫面"
+        "noteSourceStalled": "來源持續不送影格，先維持備援畫面",
+        "avSyncPending": "節目源音畫：交貨偏移 {{offset}} ms · 時鐘分歧取樣中（{{samples}} 次）",
+        "avSync": "節目源音畫：交貨偏移 {{offset}} ms · 時鐘分歧 {{skew}} ms/分（{{samples}} 次取樣）"
       },
       "statusTitle": "轉播狀態",
       "statusShort": "轉播",
