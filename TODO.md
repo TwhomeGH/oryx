@@ -69,6 +69,7 @@
 - [x] 錄影（DVR）狀態卡 — 錄影中／等待收尾／疑似中斷／已完成／檔案不存在，含分段數、大小、時長
 - [x] 幀率探測失敗回報 — 改為 200 + reason（timeout/no-frames/failed），介面顯示原因並保留舊值標記
 - [x] 轉播執行紀錄持久化 — 最近 10 場寫入 `SRS_FORWARD_SESSIONS:<platform>`
+- [x] 時間軸側錄失敗可見 — meta 記錄錯誤碼與細節，查詢時推導 done／open／stale／failed，介面以警示色顯示「擷取失敗（未取得封包）」與「未收尾」
 
 ### 設定頁
 

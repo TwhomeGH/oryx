@@ -38,7 +38,14 @@ type forwardTimingMeta struct {
 	Bytes     int64  `json:"bytes"`   // uncompressed payload size
 	GzBytes   int64  `json:"gzBytes"` // size of the .gz file on disk
 	Lines     int64  `json:"lines"`
-	File      string `json:"file"`
+	// Error is a stable code ("no-packets", "start-failed") so the UI can translate it; Detail keeps
+	// the raw reason. A silently missing run is indistinguishable from a run that never happened,
+	// which is how the 2026-11-22 failure looked.
+	Error  string `json:"error,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	// Status is derived at query time: done | open | stale | failed.
+	Status string `json:"status,omitempty"`
+	File   string `json:"file"`
 }
 
 // forwardTimingRun is a live capture: stop() ends it and finalizes the metadata.
@@ -85,6 +92,7 @@ func startForwardTimingCapture(ctx context.Context, platform, app, stream string
 	if err != nil {
 		f.Close()
 		logger.Wf(ctx, "ignore forward timing pipe err %+v", err)
+		writeForwardTimingFailure(dir, platform, app, stream, err)
 		return nil
 	}
 
@@ -100,6 +108,7 @@ func startForwardTimingCapture(ctx context.Context, platform, app, stream string
 	if err := cmd.Start(); err != nil {
 		r.Close()
 		logger.Wf(ctx, "ignore forward timing start err %+v", err)
+		writeForwardTimingFailure(dir, platform, app, stream, err)
 		return nil
 	}
 
@@ -155,10 +164,18 @@ func (r *forwardTimingRun) Close() {
 	if b, err := json.MarshalIndent(r.meta, "", "  "); err == nil {
 		_ = os.WriteFile(path.Join(r.dir, "meta.json"), b, 0644)
 	}
-	// A capture that never received a single packet (the source was already gone) is noise: drop it
-	// instead of leaving an empty run in the list.
+	// A capture that never received a packet is evidence, not noise: the source was stalled or
+	// unreadable for that whole burst. Keep the record with the reason and drop only the empty file.
 	if r.meta.Lines == 0 {
-		_ = os.RemoveAll(r.dir)
+		r.meta.Error = "no-packets"
+		r.meta.Detail = "no packets captured (source stalled or unreadable during the run)"
+		_ = os.Remove(path.Join(r.dir, "packets.csv.gz"))
+		r.meta.GzBytes = 0
+		if b, err := json.MarshalIndent(r.meta, "", "  "); err == nil {
+			_ = os.WriteFile(path.Join(r.dir, "meta.json"), b, 0644)
+		}
+		logger.Wf(context.Background(), "forward timing captured no packets, platform=%v app=%v stream=%v",
+			r.meta.Platform, r.meta.App, r.meta.Stream)
 		return
 	}
 	logger.Tf(context.Background(), "forward timing capture done, platform=%v lines=%v bytes=%v",
@@ -217,9 +234,47 @@ func queryForwardTiming(ctx context.Context, platform string) ([]forwardTimingMe
 		if json.Unmarshal(b, &m) != nil {
 			continue
 		}
+		m.Status = timingRunStatus(m, time.Now())
 		metas = append(metas, m)
 	}
 	return metas, nil
+}
+
+// timingRunStatus classifies a capture for display. A capture is "open" while it runs, and "stale"
+// when it never got its final metadata (crash or restart): without that distinction the list showed
+// an abandoned run as if it were still live.
+func timingRunStatus(m forwardTimingMeta, now time.Time) string {
+	if m.Error != "" {
+		return "failed"
+	}
+	if m.EndedAt != "" {
+		return "done"
+	}
+	started, err := time.Parse(time.RFC3339, m.StartedAt)
+	if err != nil {
+		return "stale"
+	}
+	if now.Sub(started) > 30*time.Minute {
+		return "stale"
+	}
+	return "open"
+}
+
+// writeForwardTimingFailure leaves a record of a capture that could not start, so a missing file is
+// explainable instead of invisible.
+func writeForwardTimingFailure(dir, platform, app, stream string, cause error) {
+	meta := forwardTimingMeta{
+		Platform:  platform,
+		App:       app,
+		Stream:    stream,
+		StartedAt: time.Now().Format(time.RFC3339),
+		EndedAt:   time.Now().Format(time.RFC3339),
+		Error:     "start-failed",
+		Detail:    fmt.Sprintf("capture did not start: %v", cause),
+	}
+	if b, err := json.MarshalIndent(meta, "", "  "); err == nil {
+		_ = os.WriteFile(path.Join(dir, "meta.json"), b, 0644)
+	}
 }
 
 // ensure the io import is used even if the copy loop changes.

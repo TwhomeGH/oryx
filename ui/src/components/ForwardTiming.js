@@ -34,6 +34,15 @@ export default function ForwardTiming({ platform }) {
     const d = new Date(iso);
     return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
   };
+  const statusText = (r) => {
+    if (r.status === 'failed') {
+      const key = r.error === 'no-packets' ? 'forward.timing.failedNoPackets' : 'forward.timing.failed';
+      return {text: t(key), cls: 'text-warning', title: r.detail || ''};
+    }
+    if (r.status === 'stale') return {text: t('forward.timing.stale'), cls: 'text-warning'};
+    if (r.status === 'open') return {text: t('forward.timing.live'), cls: 'text-muted'};
+    return {text: t('forward.timing.done'), cls: 'text-muted'};
+  };
   const size = (n) => {
     if (!n) return '—';
     if (n < 1024) return `${n} B`;
@@ -49,14 +58,17 @@ export default function ForwardTiming({ platform }) {
     <div className="small fw-bold mb-2">{t('forward.timing.title')}</div>
     <table className="small w-100">
       <tbody>
-        {runs.map((r) => (
-          <tr key={r.file || r.startedAt}>
-            <td className="text-muted small text-nowrap">{when(r.startedAt)}</td>
-            <td className="small text-end text-nowrap">{t('forward.timing.lines', {count: r.lines || 0})}</td>
-            <td className="small text-end text-nowrap">{size(r.gzBytes || r.bytes)}</td>
-            <td className="small text-end text-nowrap text-muted">{r.endedAt ? t('forward.timing.done') : t('forward.timing.live')}</td>
-          </tr>
-        ))}
+        {runs.map((r) => {
+          const st = statusText(r);
+          return (
+            <tr key={r.file || r.startedAt}>
+              <td className="text-muted small text-nowrap">{when(r.startedAt)}</td>
+              <td className="small text-end text-nowrap">{t('forward.timing.lines', {count: r.lines || 0})}</td>
+              <td className="small text-end text-nowrap">{size(r.gzBytes || r.bytes)}</td>
+              <td className={'small text-end ' + st.cls} title={st.title || r.detail || ''}>{st.text}</td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
     <div className="small text-muted mt-1">{t('forward.timing.hint')}</div>

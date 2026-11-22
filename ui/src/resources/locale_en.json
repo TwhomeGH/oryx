@@ -202,7 +202,10 @@
         "lines": "{{count}} packets",
         "done": "finished",
         "live": "recording",
-        "hint": "Original source PTS/DTS per packet, kept even when the program transcodes to CFR. Export with: docker cp oryx:/data/forward-timing/<platform>/<run>/packets.csv.gz ."
+        "hint": "Original source PTS/DTS per packet, kept even when the program transcodes to CFR. Export with: docker cp oryx:/data/forward-timing/<platform>/<run>/packets.csv.gz .",
+        "failed": "capture failed",
+        "stale": "not finalized (capture interrupted)",
+        "failedNoPackets": "capture failed (no packets)"
       },
       "failoverSlateCost": "Slate re-encodes the program at a fixed frame rate, so a VFR source loses its original cadence (it becomes CFR). If cadence matters, use hold (freezes the last frame with no gap).",
       "statusFallbackShort": "source lost",

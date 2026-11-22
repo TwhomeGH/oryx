@@ -646,7 +646,10 @@
         "lines": "{{count}} パケット",
         "done": "完了",
         "live": "記録中",
-        "hint": "CFR 変換後も残る、入力のパケット単位 PTS/DTS。書き出し: docker cp oryx:/data/forward-timing/<platform>/<run>/packets.csv.gz ."
+        "hint": "CFR 変換後も残る、入力のパケット単位 PTS/DTS。書き出し: docker cp oryx:/data/forward-timing/<platform>/<run>/packets.csv.gz .",
+        "failed": "取得失敗",
+        "stale": "未完了（取得が中断）",
+        "failedNoPackets": "取得失敗（パケットなし）"
       },
       "failoverSlateCost": "スレートは固定フレームレートで再エンコードするため、VFR 入力は元のリズムを失います（CFR になります）。リズムを重視するなら hold（最後のフレームで停止、空白なし）を選んでください。",
       "statusFallbackShort": "入力断",
