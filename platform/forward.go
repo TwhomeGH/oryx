@@ -678,6 +678,9 @@ func (v *ForwardWorker) Handle(ctx context.Context, handler *http.ServeMux) erro
 					if status.ProgramSourceRate != "" {
 						elem["programSourceRate"] = status.ProgramSourceRate
 					}
+					if len(status.Rejections) > 0 {
+						elem["rejections"] = status.Rejections
+					}
 					if status.Encoder != "" {
 						elem["encoder"] = status.Encoder
 					}
@@ -1011,6 +1014,9 @@ type ForwardTask struct {
 	// The forward worker.
 	forwardWorker *ForwardWorker
 
+	// rejections counts platform-side failures by class (auth/handshake/dns/...), so the operator
+	// can tell "the platform refused our key" from "the network is flaky" without reading stderr.
+	rejections map[string]*ForwardRejection
 	// sourceOutageAt remembers when a sustained source outage began, so the timeline can record
 	// how long the downstream showed a frozen frame. Hold mode keeps publishing through the outage,
 	// which means the remote platform never sees it — this event is the only durable trace.
@@ -1066,8 +1072,10 @@ type ForwardTaskStatus struct {
 	RestartCount         int
 	ConsecutiveFailures  int
 	Metrics              *ForwardMetrics
-	Events               []ForwardEvent
-	Logs                 []string
+	// Rejections counts platform-side failures by class; empty when nothing was refused.
+	Rejections map[string]ForwardRejection
+	Events     []ForwardEvent
+	Logs       []string
 }
 
 // ForwardEvent is one entry of the diagnostics timeline (task or program).
@@ -1306,6 +1314,7 @@ func (v *ForwardTask) queryStatus() ForwardTaskStatus {
 		status.EndGraceSecs = forwardSlateConfigLoad(context.Background()).EndGraceSeconds
 	}
 	status.Metrics = v.queryMetrics(ps)
+	status.Rejections = v.rejectionSnapshotLocked()
 	status.Logs = append([]string(nil), v.logs...)
 	status.Events = append([]ForwardEvent(nil), v.events...)
 	if ps != nil && len(ps.Events) > 0 {
@@ -2020,9 +2029,30 @@ func (v *ForwardTask) Run(ctx context.Context) error {
 				}
 				continue
 			}
+			// Failures raised before ffmpeg starts (output precheck, DNS) never reach its stderr, so
+			// classify the error itself too - otherwise the most common platform refusal is invisible.
+			if kind := classifyForwardRejection(err.Error()); kind != "" {
+				if first := v.noteRejection(kind, err.Error()); first && (kind == "auth" || kind == "handshake") {
+					v.raiseAlert("platform-reject", "critical",
+						alertMessage("平台端拒絕（%v）：%v", rejectionLabel(kind), err))
+				}
+			}
 			delay := v.markFailure(err)
 			if v.isDegraded() {
-				v.raiseAlert("degraded", "critical", alertMessage("連續失敗，已進入降級：%v", err))
+				detail := alertMessage("連續失敗，已進入降級：%v", err)
+				if snap := v.rejectionSnapshot(); len(snap) > 0 {
+					// Name the dominant class: "degraded" alone does not say whether the platform
+					// refused the key or the network dropped.
+					dominant, best := "", 0
+					for kind, r := range snap {
+						if r.Count > best {
+							dominant, best = kind, r.Count
+						}
+					}
+					detail = alertMessage("連續失敗，已進入降級（主要為%v ×%v）：%v",
+						rejectionLabel(dominant), best, err)
+				}
+				v.raiseAlert("degraded", "critical", detail)
 			}
 			v.setLoopPhase("retry-wait")
 			logger.Wf(ctx, "ignore %v err %+v, retry in %v", v.String(), err, delay)
@@ -2535,6 +2565,13 @@ func (v *ForwardTask) doForward(ctx context.Context) error {
 				v.updateFrame(frame)
 			case line := <-heartbeat.ExtraLogs:
 				v.addLog(line)
+				if kind := classifyForwardRejection(line); kind != "" {
+					if first := v.noteRejection(kind, line); first && (kind == "auth" || kind == "handshake") {
+						// Credentials and TLS cannot be fixed by retrying: surface it once, loudly.
+						v.raiseAlert("platform-reject", "critical",
+							alertMessage("平台端拒絕（%v）：%v", rejectionLabel(kind), line))
+					}
+				}
 			}
 		}
 	}()

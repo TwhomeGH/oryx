@@ -58,4 +58,23 @@ describe('ForwardProgress', () => {
       logs={['<img src=x onerror=alert(1)>']} />);
     expect(container.querySelector('img')).toBeNull();
   });
+
+  it('shows platform rejections by class so a rejected key is distinguishable', () => {
+    render(<ForwardProgress metrics={metrics}
+      rejections={{
+        connect: {count: 3, lastAt: '2026-11-23T05:57:23+08:00', last: 'connection refused'},
+        auth: {count: 1, lastAt: '2026-11-23T05:57:40+08:00', last: '401 Unauthorized'},
+      }} />);
+    const text = document.body.textContent;
+    expect(text).toContain('forward.progress.rejections');
+    expect(text).toContain('forward.rejection.connect');
+    expect(text).toContain('forward.rejection.auth');
+    expect(text).toContain('×3');
+  });
+
+  it('shows "sampling" instead of a noisy skew for the first A/V sample', () => {
+    render(<ForwardProgress metrics={metrics}
+      programAVOffsetMS={-10} programAVSkewPerMin={-35.2} programAVSamples={1} />);
+    expect(document.body.textContent).toContain('forward.progress.avSyncPending');
+  });
 });

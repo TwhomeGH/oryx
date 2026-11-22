@@ -45,7 +45,7 @@ function Sparkline({data}) {
  *   log, the metrics object, and the diagnostics timeline / recent logs of the target.
  * @returns {React.ReactElement} Local progress summary and raw diagnostics.
  */
-export default function ForwardProgress({log, metrics, events, logs, encoder, ffmpegArgs, programSourceRate, programSourceCFR, programSourceJitterMS, programSourceMaxGapMS, programPlan, programPlanReason, programLastError, programLogs, programArgs, programMetrics, programAVOffsetMS, programAVSkewPerMin, programAVSamples}) {
+export default function ForwardProgress({log, metrics, events, logs, encoder, ffmpegArgs, programSourceRate, programSourceCFR, programSourceJitterMS, programSourceMaxGapMS, programPlan, programPlanReason, programLastError, programLogs, programArgs, programMetrics, programAVOffsetMS, programAVSkewPerMin, programAVSamples, rejections}) {
   const {t} = useTranslation();
 
   // The program timeline plan is a code (copy/repair/cfr/composite) with a reason code; translate
@@ -94,6 +94,13 @@ export default function ForwardProgress({log, metrics, events, logs, encoder, ff
   };
   const av = avSync(programAVOffsetMS, programAVSkewPerMin, programAVSamples);
 
+  // Platform-side rejections by class. "lastError" alone cannot distinguish a rejected key
+  // (retrying is pointless) from a dropped connection, which is the difference between "fix the
+  // key" and "wait".
+  const rejectionRows = rejections && typeof rejections === 'object'
+    ? Object.entries(rejections).sort((a, b) => (b[1]?.count || 0) - (a[1]?.count || 0))
+    : [];
+
   const progress = parseForwardProgress(log);
   // Hardware encoders (NVENC/VAAPI/QSV/AMF/VideoToolbox) vs software (libx264).
   const encHardware = /nvenc|vaapi|qsv|amf|videotoolbox/.test(encoder || '');
@@ -141,7 +148,6 @@ export default function ForwardProgress({log, metrics, events, logs, encoder, ff
         <span className="text-muted"> · {t('forward.progress.driftLeadHint')}</span>
       </div>
       {(metrics.fanoutLagSec !== undefined || metrics.srsQueueLimitSec) && <div className="mt-1">
-  {av && <div className={'small mt-1 ' + av.className}>{av.text}</div>}
         {t('forward.progress.delivery')}:
         {metrics.fanoutLagSec !== undefined && <> {t('forward.progress.hopProgramFanout')} {fmt(metrics.fanoutLagSec)}s</>}
         {metrics.srsQueueLimitSec ? <> · {t('forward.progress.hopQueue', {sec: metrics.srsQueueLimitSec})}</> : null}
@@ -163,6 +169,17 @@ export default function ForwardProgress({log, metrics, events, logs, encoder, ff
         {programSourceRate ? ` · ${t('forward.progress.sourceKind')}: ${programSourceCFR ? t('forward.progress.sourceCFR') : t('forward.progress.sourceVFR')} ${programSourceRate}fps${sourceEvidence(programSourceCFR, programSourceJitterMS, programSourceMaxGapMS)}` : ''}
       </div>}
     </>}
+    {av && <div className={'small mt-1 ' + av.className}>{av.text}</div>}
+    {rejectionRows.length > 0 && <div className="small mt-1">
+      <span className="text-muted">{t('forward.progress.rejections')}: </span>
+      {rejectionRows.map(([kind, r]) => (
+        <span key={kind} className={'me-3 ' + (kind === 'auth' || kind === 'handshake' ? 'text-danger' : 'text-warning')}
+          title={r.last || ''}>
+          {t(`forward.rejection.${kind}`, {defaultValue: kind})} ×{r.count}
+          {r.lastAt ? <span className="text-muted">（{new Date(r.lastAt).toLocaleTimeString()}）</span> : null}
+        </span>
+      ))}
+    </div>}
     <Sparkline data={history.current} />
     {log && <details className="mt-1">
       <summary>{t('forward.progress.raw')}</summary>
