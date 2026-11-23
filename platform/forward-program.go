@@ -312,6 +312,10 @@ type ProgramBus struct {
 	// drops frames, so the verdict is backed by the actual frame spacing.
 	srcJitterMS   float64
 	srcMaxGapMS   float64
+	srcP90GapMS   float64
+	srcSparse     bool
+	srcLongGaps   int
+	sparseLogged  bool
 	srcAudioKbps  int32
 	srcSampleRate int32
 
@@ -387,6 +391,11 @@ type ProgramStatus struct {
 	// Measured frame spacing, so the UI can show the evidence behind the verdict.
 	SourceJitterMS float64
 	SourceMaxGapMS float64
+	// SourceP90GapMS/SourceSparse/SourceLongGaps describe a low-cadence source: a copy plan forwards
+	// the holes, which downstream players cannot fill.
+	SourceP90GapMS float64
+	SourceSparse   bool
+	SourceLongGaps int
 	LastSwitchAt   string
 	// ProgramMetrics is the publisher's own progress, so the transcode cost is measurable.
 	ProgramMetrics *ProgramMetrics
@@ -685,6 +694,9 @@ func (v *ProgramBus) queryStatus() ProgramStatus {
 		SourceCFR:       v.srcCFR,
 		SourceJitterMS:  v.srcJitterMS,
 		SourceMaxGapMS:  v.srcMaxGapMS,
+		SourceP90GapMS:  v.srcP90GapMS,
+		SourceSparse:    v.srcSparse,
+		SourceLongGaps:  v.srcLongGaps,
 		LastError:       v.lastError,
 		Plan:            v.plan,
 		PlanReason:      v.planReason,
@@ -1891,6 +1903,12 @@ type cadenceVerdict struct {
 	JitterMS float64
 	MaxGapMS float64
 	OK       bool
+	// Sparse marks a source that delivers frames far apart (p90 interval > 1s). This is a separate
+	// signal from CFR/VFR: a "copy" plan forwards the holes untouched, and downstream players cannot
+	// play the gaps, so the operator must see why the picture freezes.
+	Sparse   bool
+	P90GapMS float64
+	LongGaps int
 	// Rate is the measured frames per second (1 / median interval). Header rates are a heuristic;
 	// this is what the source actually delivers.
 	Rate float64
@@ -1910,6 +1928,19 @@ func classifyCadence(intervals []float64) cadenceVerdict {
 			v.Rate = 1 / median
 		}
 	}
+	if len(intervals) > 0 {
+		sortedGaps := append([]float64(nil), intervals...)
+		sort.Float64s(sortedGaps)
+		p90 := sortedGaps[int(math.Round(float64(len(sortedGaps)-1)*0.9))]
+		v.P90GapMS = math.Round(p90*1000*10) / 10
+		v.Sparse = p90 > 1.0
+		for _, d := range intervals {
+			if d > 1.0 {
+				v.LongGaps++
+			}
+		}
+	}
+
 	if len(intervals) < 20 {
 		return v
 	}
@@ -1953,13 +1984,18 @@ func (v *ProgramBus) probeSourceCadence(ctx context.Context) (cadenceVerdict, er
 	// A freshly published stream has no cached GOP yet, so one 5s attempt fails exactly when the
 	// answer matters most (the output rate is derived from it). Retry instead of silently falling
 	// back to the unreliable header rates.
+	// A sparse source (a capture app that only sends frames when the picture changes) delivers a few
+	// frames per second, and ffprobe needs to wait for the next frame to finish a short window: a 3s
+	// window with a 6s deadline was killed on exactly those sources, so cadence and the sparse signal
+	// were never measured. Use a 5s window and a deadline with headroom; dense sources still return
+	// in well under a second.
 	var out []byte
 	var err error
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := 0; attempt < 2; attempt++ {
 		probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
 		out, err = exec.CommandContext(probeCtx, "ffprobe", "-v", "error", "-select_streams", "v:0",
 			"-show_entries", "frame=pts_time", "-of", "csv=p=0",
-			"-read_intervals", "%+3", url).Output()
+			"-read_intervals", "%+5", url).Output()
 		cancel()
 		if err == nil {
 			break
@@ -1991,10 +2027,29 @@ func (v *ProgramBus) probeSourceCadence(ctx context.Context) (cadenceVerdict, er
 
 func (v *ProgramBus) setSourceCadence(verdict cadenceVerdict) {
 	v.lock.Lock()
-	defer v.lock.Unlock()
 	v.srcCFR = verdict.CFR
 	v.srcJitterMS = verdict.JitterMS
 	v.srcMaxGapMS = verdict.MaxGapMS
+	v.srcP90GapMS = verdict.P90GapMS
+	v.srcSparse = verdict.Sparse
+	v.srcLongGaps = verdict.LongGaps
+	report := verdict.Sparse && !v.sparseLogged
+	if report {
+		v.sparseLogged = true
+		// Record it once per program lifetime: a sparse source is a source property, so repeating the
+		// event on every cadence probe would bury the rest of the timeline.
+		v.addEventLocked("source-sparse", fmt.Sprintf("p90 gap %.0fms, %v gap(s) > 1s; the current plan forwards them as-is",
+			verdict.P90GapMS, verdict.LongGaps))
+	}
+	v.lock.Unlock()
+
+	if report && rdb != nil {
+		source := fmt.Sprintf("%v/%v", v.sourceApp, v.sourceStream)
+		go emitForwardAlert(context.Background(), ForwardAlert{
+			Platform: "", Label: "節目源", Kind: "source-sparse", Severity: "warning",
+			Message: alertMessage("節目源 %v 幀率稀疏（p90 間隔 %.0fms），下游可能在空洞期間凍結或重新緩衝", source, verdict.P90GapMS),
+		})
+	}
 }
 
 func (v *ProgramBus) probeSourceSize(ctx context.Context) {
@@ -2003,7 +2058,9 @@ func (v *ProgramBus) probeSourceSize(ctx context.Context) {
 	// first probe. Retry briefly: the output rate (-r) depends on this value, and an empty value
 	// makes NVENC fail with "Invalid framerate value" so the program never publishes.
 	for attempt := 0; attempt < 10; attempt++ {
-		out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0",
+		out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error",
+			"-analyzeduration", "2000000", "-probesize", "500000",
+			"-select_streams", "v:0",
 			"-show_entries", "stream=width,height,r_frame_rate,avg_frame_rate", "-of", "csv=p=0", url).Output()
 		if err == nil {
 			parts := strings.Split(strings.TrimSpace(string(out)), ",")

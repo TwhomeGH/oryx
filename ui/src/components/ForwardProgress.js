@@ -45,7 +45,7 @@ function Sparkline({data}) {
  *   log, the metrics object, and the diagnostics timeline / recent logs of the target.
  * @returns {React.ReactElement} Local progress summary and raw diagnostics.
  */
-export default function ForwardProgress({log, metrics, events, logs, encoder, ffmpegArgs, programSourceRate, programSourceCFR, programSourceJitterMS, programSourceMaxGapMS, programPlan, programPlanReason, programLastError, programLogs, programArgs, programMetrics, programAVOffsetMS, programAVSkewPerMin, programAVSamples, rejections}) {
+export default function ForwardProgress({log, metrics, events, logs, encoder, ffmpegArgs, programSourceRate, programSourceCFR, programSourceJitterMS, programSourceMaxGapMS, programSourceSparse, programSourceP90GapMS, programSourceLongGaps, programSourceSparseFrom, programPlan, programPlanReason, programLastError, programLogs, programArgs, programMetrics, programAVOffsetMS, programAVSkewPerMin, programAVSamples, rejections}) {
   const {t} = useTranslation();
 
   // The program timeline plan is a code (copy/repair/cfr/composite) with a reason code; translate
@@ -166,7 +166,14 @@ export default function ForwardProgress({log, metrics, events, logs, encoder, ff
       {(programPlan || programSourceRate) && <div>
         {t('forward.progress.plan')}: <b>{planText(programPlan)}</b>
         {programPlanReason ? `（${planNoteText(programPlanReason)}）` : ''}
-        {programSourceRate ? ` · ${t('forward.progress.sourceKind')}: ${programSourceCFR ? t('forward.progress.sourceCFR') : t('forward.progress.sourceVFR')} ${programSourceRate}fps${sourceEvidence(programSourceCFR, programSourceJitterMS, programSourceMaxGapMS)}` : ''}
+        {programSourceRate ? ` · ${t('forward.progress.sourceKind')}: ${programSourceSparse
+          ? t('forward.progress.sourceSparseLabel', {p90: Math.round(programSourceP90GapMS)})
+          : `${programSourceCFR ? t('forward.progress.sourceCFR') : t('forward.progress.sourceVFR')} ${programSourceRate}fps${sourceEvidence(programSourceCFR, programSourceJitterMS, programSourceMaxGapMS)}`}` : ''}
+      </div>}
+      {programSourceSparse && <div className="small text-warning mt-1">
+        {programSourceSparseFrom === 'output'
+          ? t('forward.progress.sourceSparseHintOutput', {fps: (1000 / programSourceP90GapMS).toFixed(1), gap: (programSourceP90GapMS / 1000).toFixed(1)})
+          : t('forward.progress.sourceSparseHint', {p90: (programSourceP90GapMS / 1000).toFixed(1), n: programSourceLongGaps})}
       </div>}
     </>}
     {av && <div className={'small mt-1 ' + av.className}>{av.text}</div>}

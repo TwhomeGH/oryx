@@ -46,3 +46,33 @@ func TestClassifyCadence(t *testing.T) {
 		t.Fatalf("25fps with 1ms jitter should be CFR, got %+v", v)
 	}
 }
+
+// TestClassifyCadenceSparse covers the low-cadence signal: a source that delivers a burst of frames
+// and then a multi-second hole must be reported as sparse even though a 3s sample yields too few
+// intervals for a CFR/VFR verdict. That is the iOS-capture case where "copy" forwards the hole and
+// players freeze during it.
+func TestClassifyCadenceSparse(t *testing.T) {
+	intervals := []float64{0.033, 0.033, 2.6, 0.033, 0.034, 2.6, 0.033, 0.033}
+	v := classifyCadence(intervals)
+	if !v.Sparse {
+		t.Fatalf("sparse source not flagged: %+v", v)
+	}
+	if v.P90GapMS < 2000 {
+		t.Errorf("p90 gap=%vms, want >= 2000", v.P90GapMS)
+	}
+	if v.LongGaps != 2 {
+		t.Errorf("long gaps=%v, want 2", v.LongGaps)
+	}
+	// Sparse is independent of the CFR verdict, which needs 20 intervals.
+	if v.OK {
+		t.Errorf("verdict should stay unmeasured with %v intervals, got %+v", len(intervals), v)
+	}
+
+	uniform := make([]float64, 90)
+	for i := range uniform {
+		uniform[i] = 1.0 / 30.0
+	}
+	if u := classifyCadence(uniform); u.Sparse || u.LongGaps != 0 {
+		t.Errorf("30fps source reported sparse: %+v", u)
+	}
+}

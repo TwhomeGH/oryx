@@ -166,7 +166,10 @@
         "noteSourceStalled": "source stopped delivering frames; holding the fallback base",
         "avSyncPending": "Program A/V: delivery {{offset}} ms · measuring clock divergence ({{samples}} samples)",
         "avSync": "Program A/V: delivery {{offset}} ms · clock divergence {{skew}} ms/min ({{samples}} samples)",
-        "rejections": "Platform rejections"
+        "rejections": "Platform rejections",
+        "sourceSparseLabel": "sparse (p90 gap {{p90}}ms)",
+        "sourceSparseHint": "Sparse source cadence: p90 gap {{p90}}s, with {{n}} gap(s) over 1 second. The current plan is copy, so these holes reach the destination as-is; players may freeze or rebuffer during them. Fixing it needs frame duplication on the capture side, or a minimum output frame rate (not available yet).",
+        "sourceSparseHintOutput": "Sparse source cadence: the publisher produced {{fps}}fps (average gap {{gap}}s). The current plan is copy, so these holes reach the destination as-is; players may freeze or rebuffer during them. Fixing it needs frame duplication on the capture side, or a minimum output frame rate (not available yet)."
       },
       "statusTitle": "Forward status",
       "statusShort": "Forward",

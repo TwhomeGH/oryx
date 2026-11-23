@@ -736,6 +736,12 @@ func (v *ForwardWorker) Handle(ctx context.Context, handler *http.ServeMux) erro
 					if len(status.Rejections) > 0 {
 						elem["rejections"] = status.Rejections
 					}
+					if status.SourceSparse {
+						elem["programSourceSparse"] = true
+						elem["programSourceP90GapMS"] = status.SourceP90GapMS
+						elem["programSourceLongGaps"] = status.SourceLongGaps
+						elem["programSourceSparseFrom"] = status.SourceSparseFrom
+					}
 					if status.FailoverLevel != "" {
 						elem["failoverLevel"] = status.FailoverLevel
 					}
@@ -1121,7 +1127,15 @@ type ForwardTaskStatus struct {
 	SourcePending string
 	SourcePinned  string
 	// FailoverLevel says which level decided the mode: source override, global default, or default.
-	FailoverLevel       string
+	FailoverLevel string
+	// Sparse-source evidence: the program forwards gaps as-is under a copy plan, so the UI must be
+	// able to explain a freezing picture without the operator reading FFmpeg output.
+	SourceP90GapMS float64
+	SourceSparse   bool
+	SourceLongGaps int
+	// SourceSparseFrom is "cadence" (p90 of sampled frame gaps) or "output" (the publisher's
+	// measured fps, used when the cadence probe cannot finish on a very sparse source).
+	SourceSparseFrom    string
 	ProgramMode         string
 	ProgramFailover     string
 	ProgramSourceActive bool
@@ -1365,6 +1379,21 @@ func (v *ForwardTask) queryStatus() ForwardTaskStatus {
 			p := bus.queryStatus()
 			ps = &p
 			status.ProgramMode, status.ProgramFailover = ps.Mode, ps.Failover
+			status.SourceP90GapMS, status.SourceSparse, status.SourceLongGaps = ps.SourceP90GapMS, ps.SourceSparse, ps.SourceLongGaps
+			if status.SourceSparse {
+				status.SourceSparseFrom = "cadence"
+			}
+			// Fallback: the cadence probe cannot finish on a very sparse source (ffprobe waits for
+			// the next frame), so derive sparseness from what the publisher actually produced. Only
+			// copy/repair forward the source cadence; a re-encode creates its own frames.
+			if !status.SourceSparse && ps.ProgramMetrics != nil && ps.ProgramMetrics.EncodedFPS > 0 &&
+				(ps.Plan == "copy" || ps.Plan == "repair") {
+				if enc := ps.ProgramMetrics.EncodedFPS; enc < 3 {
+					status.SourceSparse = true
+					status.SourceSparseFrom = "output"
+					status.SourceP90GapMS = 1000 / enc
+				}
+			}
 			status.FailoverLevel = ps.FailoverLevel
 			if status.FailoverLevel == "" {
 				status.FailoverLevel = v.failoverLevel
