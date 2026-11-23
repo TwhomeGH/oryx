@@ -2,7 +2,7 @@
 
 本專案的待辦與已完成事項。**單一入口**：計畫中的工作與已完成的工作都記在這裡，避免散落在 issue、對話或 commit 訊息裡。
 
-- 目前版本：`v5.22.14`（`platform/version.go`）；本機另有未發版提交，列於「已完成 → 最近」的 unreleased 列
+- 目前版本：`v5.22.15`（`platform/version.go`）；本機另有未發版提交，列於「已完成 → 最近」的 unreleased 列
 - 發版方式：`pwsh scripts/bump-version.ps1 -Release`（未給 `-Notes` 時自動以本批提交產生條目）
 - 本地建置／部署：`pwsh scripts/tools/local-deploy.ps1 -Deploy`（見 [docs/local-build.md](docs/local-build.md)）
 
@@ -38,10 +38,12 @@
 - [x] 轉播告警（歷史為主） — Redis `SRS_FORWARD_ALERTS` 保留 500 筆，同目標同類型 5 分鐘內折疊；未讀以水位線計算；涵蓋 source-outage／source-recovered／degraded／offline-stop／end-stop／program-stall／program-fallback／av-desync；診斷頁「轉播告警」卡片可標為已讀並選擇性開啟桌面通知
 - [ ] 告警 Webhook（選配） — 目前只有站內歷史＋桌面通知；要接 Discord／Slack 需新增獨立的「告警 Webhook」欄位（不與 SRS callback 混用）
 - [x] 節目源音畫同步量測 — 對節目源維持一條長生命週期 ffprobe，每 30 秒結算「時鐘分歧（ms/分）」與「交貨偏移（ms）」；分歧 >100ms/分（≥2 樣本）或偏移 >200ms 發 `av-desync`；介面未滿 2 樣本前顯示「取樣中」
-- [ ] 目標健康度細分 — 目前只有 `restartCount`／`lastError`，缺「平台端拒絕」（handshake 失敗、401、key 失效）的分類與計數
+- [x] 目標健康度細分 — 解析 fanout stderr 歸類平台端拒絕（auth／handshake／dns／timeout／connect／rejected）並計數；`auth`／`handshake` 首見即發 `platform-reject` 告警；precheck 失敗也歸類
 - [ ] 每個目標獨立的結束畫面 — 目前結束畫面掛在共享節目源，任何目標結束都會讓所有目標看到同一段文字；真正做到「每目標不同」需放棄共用節目源（成本 ×N），屬架構取捨
 - [ ] 管線歷史延長保留 — Valkey 只保留 1 小時（720 筆 × 5s）；更長需寫 JSONL 或外部 TSDB
-- [ ] （進行中）自動源選擇 — 已排除所有目標輸出；仍可能在多個來源間選錯，工具需明確指定
+- [x] 來源綁定可見化 — 「影片源」改為下拉（自動／活躍清單／手動預先綁定），排除各目標輸出與 `__forward_*`；狀態顯示 `boundSource`、`sourceMode`（auto／pinned）、`boundAt`，指定但未推流時顯示「等待來源上線」
+- [x] 備援歸屬改為來源 — `failover = SRS_FORWARD_SOURCE_CONF[app/stream] > 全域預設 > hold`；每目標欄位不再讀取；模式變更會重建節目源並記錄 `failover-change`；狀態新增 `failoverLevel`（source／global／default）
+- [ ] 每來源覆寫的編輯器 — 目前每來源覆寫只有 API（`forward/source`）；多來源時需要「僅此來源」的介面（單一來源已由設定頁正確處理）
 - [ ] （已知限制）結束直播的重建空窗 — 換字必須重建節目源，結束瞬間下游約 5 秒空窗；這是本鏡像 ffmpeg 沒有可用的執行期改字通道所致
 - [ ] （已知限制）slate 與 hold 的取捨 — `hold` 零空窗但凍結畫面；`slate` 有 2–5 秒換手空窗。見 [docs/forward-program-bus.md](docs/forward-program-bus.md)
 - [ ] 評估單一目標時略過節目源 — 目前每個目標都經節目源轉一手（copy 模式實測約 0.4% CPU／43MB），換取來源中斷時下游不受影響
@@ -116,6 +118,8 @@
 
 | 版本 | 內容 |
 | --- | --- |
+| v5.22.15 | 轉播可靠性與可觀測性：節目源停滯保命、場次紀錄與 `tzdata`、告警歷史、交付延遲趨勢、節目源音畫同步量測、平台端拒絕分類、pushdiag 圖表保留 |
+| unreleased | 來源綁定可見化（`052dd1f`）、備援歸屬改為來源＋變更即重建（`68956c80`） |
 | unreleased | **轉播穩定性**：看門狗改判「媒體時間前進」（舊版看 progress 區塊永不觸發）、連續停滯改發備援畫面續播、輸出幀率改以實測（`r_frame_rate` 曾把 60fps 讀成 120fps）、場次紀錄改 supervisor + `WithoutCancel`、側錄失敗可見、`tzdata` 讓日誌時間＝本地時間（`61cd9e9`、`78176cb`、`d272f8f`） |
 | unreleased | 轉播告警歷史＋桌面通知、交付延遲趨勢圖、節目源音畫同步量測（`448062e`、`3221835`、`6a96c15`） |
 | unreleased | pushdiag 圖表保留與可讀性（時基保留、健康帶、即時數值）（`fb52960`）；Go 內部 API 文件 L0＋註解棘輪（`4a5f9c4`） |
