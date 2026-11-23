@@ -236,7 +236,8 @@
         "timeout": "timeout",
         "connect": "connection lost",
         "rejected": "rejected"
-      }
+      },
+      "autoSourceNone": "no active source yet; it will bind automatically once you publish"
     },
     "camera": {
       "s3": "There is no stream. Please start the live event and wait for about 30 seconds, the list will update automatically.",
@@ -314,7 +315,14 @@
         "ok": "Live stream setup ok",
         "label": "For custom platform, please input label to identify the stream",
         "addr": "Please input stream URL",
-        "video": "Please upload video source"
+        "video": "Please upload video source",
+        "sourceAuto": "auto (newest active source)",
+        "sourceAutoShort": "auto",
+        "sourcePinned": "pinned",
+        "sourceNotLive": "not publishing",
+        "sourceManualHint": "or type the source stream to pre-bind (it may not be publishing yet)",
+        "sourceBound": "bound to: {{source}} ({{mode}})",
+        "sourceWaiting": "waiting for source: {{source}}"
       }
     },
     "lr": {

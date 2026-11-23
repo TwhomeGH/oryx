@@ -172,19 +172,25 @@ function ScenarioForwardImpl({ defaultActiveKey, defaultSecrets }) {
     return () => clearInterval(timer);
   }, [setActiveStreams]);
 
+  // sourceChoices lists streams an operator can bind to. A target's own output and the internal
+  // program streams must never appear: selecting one creates a loop or binds to a synthetic stream.
+  const sourceChoices = (conf) => {
+    const own = new Set((forwards || []).map((f) => f.ownStream).filter(Boolean));
+    (forwards || []).forEach((f) => { if (f.platform !== conf.platform && f.ownStream) own.add(f.ownStream); });
+    return (activeStreams || [])
+      .filter((s) => s && s.stream && !String(s.stream).startsWith('__forward_') && !own.has(s.stream))
+      .filter((s, i, arr) => arr.findIndex((x) => x.app === s.app && x.stream === s.stream) === i)
+      .sort((a, b) => new Date(b.update || 0) - new Date(a.update || 0));
+  };
+
   // Hint for empty source stream: show which stream it would forward,
   // mimicking the backend selectActiveStream logic (latest update wins).
   const autoSourceHint = (conf) => {
-    const running = (forwards || []).find(f => f.platform === conf.platform);
-    if (running?.input) {
-      return `${t('forward.currentSource')}: ${running.input}`;
+    const first = sourceChoices(conf)[0];
+    if (first) {
+      return `${t('forward.autoSource')}, ${t('forward.currentSource')}: ${first.stream}`;
     }
-    const actives = [...(activeStreams || [])].filter(s => s.update)
-      .sort((a, b) => new Date(b.update) - new Date(a.update));
-    if (actives.length > 0) {
-      return `${t('forward.autoSource')}, ${t('forward.currentSource')}: ${actives[0].stream}`;
-    }
-    return t('forward.autoSource');
+    return t('forward.autoSourceNone');
   };
   const forwardStatus = (file) => {
     if (!file.enabled) return {bg: 'secondary', label: t('plat.com.s2')};
@@ -330,6 +336,8 @@ function ScenarioForwardImpl({ defaultActiveKey, defaultSecrets }) {
           </Accordion.Item>}
       </React.Fragment>
       {configs.map((conf) => {
+        // The editor needs the runtime status to show which source is actually bound.
+        const running = (forwards || []).find((f) => f.platform === conf.platform);
         return (
           <Accordion.Item eventKey={conf.index} key={conf.platform}>
             <Accordion.Header>{conf?.locale?.label} {conf.label || (conf.custom && conf.platform.indexOf('forwarding-') === 0 ? `${t('plat.com.custom')} #${conf.index}` : '')}</Accordion.Header>
@@ -343,15 +351,36 @@ function ScenarioForwardImpl({ defaultActiveKey, defaultSecrets }) {
                 <Form.Group className="mb-3">
                   <Form.Label>{t('plat.com.source')}</Form.Label>
                   {!conf.custom && <Form.Text> * {t('plat.com.source')} check System-{'>'}Streams tab</Form.Text>}
-                  <Form.Control as="input" list={`sourceOptions-${conf.platform}`} defaultValue={conf.stream} onChange={(e) => updateConfigObject({ ...conf, stream: e.target.value })} />
-                  <datalist id={`sourceOptions-${conf.platform}`}>
-                    {(activeStreams || []).map((s, i) => (
-                      <option key={`${s.app}/${s.stream}-${i}`} value={s.stream} />
+                  <Form.Control as="select" value={conf.stream || ''} onChange={(e) => updateConfigObject({ ...conf, stream: e.target.value })}>
+                    <option value="">{t('plat.com.sourceAuto')}</option>
+                    {sourceChoices(conf).map((s) => (
+                      <option key={`${s.app}/${s.stream}`} value={s.stream}>{`${s.app}/${s.stream}`}</option>
                     ))}
-                  </datalist>
+                    {/* A configured stream that is not publishing now must stay selectable, otherwise
+                        opening the form would silently clear a deliberate pre-binding. */}
+                    {conf.stream && !sourceChoices(conf).some((s) => s.stream === conf.stream) && (
+                      <option value={conf.stream}>{conf.stream}（{t('plat.com.sourceNotLive')}）</option>
+                    )}
+                  </Form.Control>
+                  <Form.Control as="input" className="mt-1" placeholder={t('plat.com.sourceManualHint')}
+                    value={conf.stream} onChange={(e) => updateConfigObject({ ...conf, stream: e.target.value })} />
                   {!conf.stream && (
                     <Form.Text style={{wordBreak: 'break-all'}}>
                       * {autoSourceHint(conf)}
+                    </Form.Text>
+                  )}
+                  {running?.boundSource && (
+                    <Form.Text className="d-block" style={{wordBreak: 'break-all'}}>
+                      {t('plat.com.sourceBound', {
+                        source: running.boundSource,
+                        mode: running.sourceMode === 'pinned' ? t('plat.com.sourcePinned') : t('plat.com.sourceAutoShort'),
+                      })}
+                      {running.boundAt ? ` · ${new Date(running.boundAt).toLocaleTimeString()}` : ''}
+                    </Form.Text>
+                  )}
+                  {running?.sourcePending && (
+                    <Form.Text className="d-block text-warning">
+                      {t('plat.com.sourceWaiting', {source: running.sourcePending})}
                     </Form.Text>
                   )}
                 </Form.Group>

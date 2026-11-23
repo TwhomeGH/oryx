@@ -717,7 +717,14 @@
         "log": "日誌",
         "s0": "直播中",
         "s1": "等待中",
-        "s2": "未開啟"
+        "s2": "未開啟",
+        "sourceAuto": "自動（最新活躍來源）",
+        "sourceAutoShort": "自動",
+        "sourcePinned": "指定",
+        "sourceNotLive": "未推流",
+        "sourceManualHint": "或手動輸入要預先繫結的來源 stream（尚未推流也可以）",
+        "sourceBound": "目前繫結：{{source}}（{{mode}}）",
+        "sourceWaiting": "等待來源上線：{{source}}"
       },
       "wx": {
         "title": "影片號直播間",
@@ -941,7 +948,8 @@
         "timeout": "連線逾時",
         "connect": "連線中斷",
         "rejected": "平臺拒絕"
-      }
+      },
+      "autoSourceNone": "目前沒有可用的活躍來源，推流後會自動繫結"
     },
     "vle": {
       "tip": "將檔案轉直播流",

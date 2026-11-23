@@ -178,7 +178,14 @@
         "log": "ログ",
         "s0": "配信中",
         "s1": "待機中",
-        "s2": "未開始"
+        "s2": "未開始",
+        "sourceAuto": "自動（最新のアクティブソース）",
+        "sourceAutoShort": "自動",
+        "sourcePinned": "指定",
+        "sourceNotLive": "未配信",
+        "sourceManualHint": "または先に束縛するソース stream を入力（未配信でも可）",
+        "sourceBound": "バインド中：{{source}}（{{mode}}）",
+        "sourceWaiting": "ソースの配信待ち：{{source}}"
       },
       "wx": {
         "title": "WeChatチャンネル",
@@ -680,7 +687,8 @@
         "timeout": "接続タイムアウト",
         "connect": "接続断",
         "rejected": "拒否"
-      }
+      },
+      "autoSourceNone": "有効なソースがありません。配信開始後に自動で束縛します"
     },
     "fp": {
       "label": "ファイルを選択",

@@ -681,6 +681,16 @@ func (v *ForwardWorker) Handle(ctx context.Context, handler *http.ServeMux) erro
 					if len(status.Rejections) > 0 {
 						elem["rejections"] = status.Rejections
 					}
+					if status.SourceBound != "" {
+						elem["boundSource"] = status.SourceBound
+						elem["sourceMode"] = status.SourceMode
+						if status.SourceBoundAt != "" {
+							elem["boundAt"] = status.SourceBoundAt
+						}
+					} else if status.SourcePending != "" {
+						elem["sourceMode"] = "pinned"
+						elem["sourcePending"] = status.SourcePending
+					}
 					if status.Encoder != "" {
 						elem["encoder"] = status.Encoder
 					}
@@ -1014,6 +1024,11 @@ type ForwardTask struct {
 	// The forward worker.
 	forwardWorker *ForwardWorker
 
+	// sourceBoundAt/sourceMode record WHEN and HOW the source was bound: "auto" means the newest
+	// active stream at bind time, "pinned" means the operator named it. The binding is sticky, so an
+	// operator who configured auto still needs to see which stream it actually chose.
+	sourceBoundAt *time.Time
+	sourceMode    string
 	// rejections counts platform-side failures by class (auth/handshake/dns/...), so the operator
 	// can tell "the platform refused our key" from "the network is flaky" without reading stderr.
 	rejections map[string]*ForwardRejection
@@ -1032,13 +1047,19 @@ type ForwardTaskStatus struct {
 	LoopUpdated    string
 	LoopExitReason string
 	// Manual end state and the configured grace, so the UI can show a countdown.
-	Ended               bool  `json:"ended"`
-	EndedAt             int64 `json:"endedAt"`
-	EndGraceSecs        int   `json:"endGraceSeconds"`
-	PID                 int32
-	State               string
-	Input               string
-	Program             string
+	Ended        bool  `json:"ended"`
+	EndedAt      int64 `json:"endedAt"`
+	EndGraceSecs int   `json:"endGraceSeconds"`
+	PID          int32
+	State        string
+	Input        string
+	Program      string
+	// The source actually bound, how it was chosen, and whether a pinned source is still missing.
+	SourceBound         string
+	SourceMode          string
+	SourceBoundAt       string
+	SourcePending       string
+	SourcePinned        string
 	ProgramMode         string
 	ProgramFailover     string
 	ProgramSourceActive bool
@@ -1240,6 +1261,26 @@ func (v *ForwardTask) queryStatus() ForwardTaskStatus {
 	}
 	if status.State == "" {
 		status.State = forwardStateIdle
+	}
+	if v.config != nil {
+		if v.config.Stream == "" {
+			status.SourceMode = "auto"
+		} else {
+			status.SourceMode = "pinned"
+			status.SourcePinned = v.config.Stream
+		}
+	}
+	if v.sourceApp != "" && v.sourceStream != "" {
+		status.SourceBound = fmt.Sprintf("%v/%v", v.sourceApp, v.sourceStream)
+		if v.sourceMode != "" {
+			status.SourceMode = v.sourceMode
+		}
+		if v.sourceBoundAt != nil {
+			status.SourceBoundAt = v.sourceBoundAt.Format(time.RFC3339)
+		}
+	} else if status.SourceMode == "pinned" {
+		// Configured to a named stream that is not publishing yet: say so instead of showing nothing.
+		status.SourcePending = v.config.Stream
 	}
 	if v.firstReadyTime != nil {
 		status.Ready = v.firstReadyTime.Format(time.RFC3339)
@@ -2000,6 +2041,15 @@ func (v *ForwardTask) Run(ctx context.Context) error {
 				return nil
 			}
 
+			mode := "auto"
+			if v.configSnapshot().Stream != "" {
+				mode = "pinned"
+			}
+			now := time.Now()
+			v.lock.Lock()
+			v.sourceBoundAt, v.sourceMode = &now, mode
+			v.lock.Unlock()
+			v.addEvent("source-bind", fmt.Sprintf("%v/%v (%v)", input.App, input.Stream, mode))
 			v.bindProgram(ctx, input.App, input.Stream)
 		}
 
