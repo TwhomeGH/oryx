@@ -271,6 +271,9 @@ func doMain(ctx context.Context) error {
 
 	// Move custom targets off the built-in slot keys before any worker reads them, so the key the
 	// operator sees (label) and the key the platform uses cannot disagree.
+	if err := migrateForwardFailover(ctx); err != nil {
+		logger.Wf(ctx, "ignore forward failover migration err %+v", err)
+	}
 	if err := migrateForwardCustomKeys(ctx); err != nil {
 		return errors.Wrapf(err, "migrate forward custom keys")
 	}

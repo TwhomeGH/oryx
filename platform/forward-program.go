@@ -127,7 +127,7 @@ func normalizeForwardFailover(failover string) string {
 
 // EnsureProgram returns the program bus for the source, creating and starting it on first use.
 // The returned bus is reference counted, callers should call ReleaseProgram when done.
-func (v *ProgramWorker) EnsureProgram(app, stream, failover string) *ProgramBus {
+func (v *ProgramWorker) EnsureProgram(app, stream, failover, failoverLevel string) *ProgramBus {
 	v.lock.Lock()
 	defer v.lock.Unlock()
 
@@ -135,6 +135,7 @@ func (v *ProgramWorker) EnsureProgram(app, stream, failover string) *ProgramBus 
 	if bus, ok := v.programs[key]; ok {
 		bus.addRef()
 		bus.setFailover(failover)
+		bus.setFailoverLevel(failoverLevel)
 		return bus
 	}
 
@@ -146,9 +147,11 @@ func (v *ProgramWorker) EnsureProgram(app, stream, failover string) *ProgramBus 
 	bus := &ProgramBus{
 		sourceApp: app, sourceStream: stream,
 		programApp: app, programStream: forwardProgramStreamName(app, stream),
-		failover: normalizeForwardFailover(failover),
-		cancel:   cancel,
-		refs:     1,
+		failover:        normalizeForwardFailover(failover),
+		failoverLevel:   failoverLevel,
+		failoverChanged: make(chan struct{}, 1),
+		cancel:          cancel,
+		refs:            1,
 	}
 	v.programs[key] = bus
 
@@ -159,6 +162,40 @@ func (v *ProgramWorker) EnsureProgram(app, stream, failover string) *ProgramBus 
 	}()
 
 	return bus
+}
+
+// ReapplyFailover re-resolves the mode for every running source and rebuilds the ones that changed.
+// Called after a settings update or a per-source override so the change takes effect immediately.
+func (v *ProgramWorker) ReapplyFailover(ctx context.Context) (changed []string) {
+	v.lock.Lock()
+	buses := make(map[string]*ProgramBus, len(v.programs))
+	for key, bus := range v.programs {
+		buses[key] = bus
+	}
+	v.lock.Unlock()
+
+	for key, bus := range buses {
+		app, stream, ok := splitProgramKey(key)
+		if !ok {
+			continue
+		}
+		mode, level := resolveForwardFailover(ctx, app, stream)
+		if bus.applyFailover(mode, level) {
+			changed = append(changed, key)
+			logger.Tf(ctx, "forward program failover reapplied, source=%v mode=%v", key, mode)
+		}
+	}
+	return changed
+}
+
+// splitProgramKey turns "app/stream" back into its parts.
+func splitProgramKey(key string) (app, stream string, ok bool) {
+	for i := 0; i < len(key); i++ {
+		if key[i] == '/' {
+			return key[:i], key[i+1:], key[:i] != "" && key[i+1:] != ""
+		}
+	}
+	return "", "", false
 }
 
 // GetProgram returns the program bus for the source without changing the reference count, used
@@ -227,6 +264,15 @@ type ProgramBus struct {
 	// plan/planReason: what the live publisher currently does with the source timeline, and why.
 	plan       string
 	planReason string
+
+	// failoverChanged wakes Run so it can restart with the new hold/composite topology. The mode is
+	// a property of the source, so a settings change must rebuild the publisher, not just store a
+	// field (previously a change silently did nothing while another target held the bus).
+	failoverChanged chan struct{}
+	runCancel       context.CancelFunc
+	// failoverLevel records which level decided the mode (source/global/default) so the UI can say
+	// WHY this source is in hold or slate instead of guessing from the config.
+	failoverLevel string
 
 	// Measured program A/V offset samples (the last few, to compute a trend).
 	avSamples []avOffsetSample
@@ -323,14 +369,16 @@ type ProgramMetrics struct {
 }
 
 type ProgramStatus struct {
-	Source       string
-	Program      string
-	Mode         string
-	Failover     string
-	PID          int32
-	Switches     int
-	Generation   int
-	SourceActive bool
+	Source   string
+	Program  string
+	Mode     string
+	Failover string
+	// FailoverLevel is source/global/default, i.e. which rule decided the mode.
+	FailoverLevel string
+	PID           int32
+	Switches      int
+	Generation    int
+	SourceActive  bool
 	// The source's probed average frame rate, to compare with the output (normalize/CFR).
 	SourceRate string
 	// SourceCFR reports whether the source cadence was classified as constant, which is what
@@ -396,13 +444,56 @@ func (v *ProgramBus) stop() {
 	}
 }
 
+// setFailover stores the resolved mode. Applying it is a separate step (applyFailover) because the
+// caller decides whether a running publisher must be rebuilt.
 func (v *ProgramBus) setFailover(failover string) {
 	if failover != forwardFailoverSlate {
-		return
+		failover = forwardFailoverHold
 	}
 	v.lock.Lock()
 	defer v.lock.Unlock()
-	v.failover = forwardFailoverSlate
+	v.failover = failover
+}
+
+// applyFailover switches the runtime topology when the resolved mode differs from the running one.
+// It cancels the current run; Run() then re-dispatches hold/composite. The switch costs one program
+// republish, which is why it only happens on an actual mode change.
+func (v *ProgramBus) applyFailover(mode, level string) (changed bool) {
+	if mode != forwardFailoverSlate {
+		mode = forwardFailoverHold
+	}
+	v.lock.Lock()
+	v.failoverLevel = level
+	if v.failover == mode {
+		v.lock.Unlock()
+		return false
+	}
+	v.failover = mode
+	cancel := v.runCancel
+	ch := v.failoverChanged
+	v.addEventLocked("failover-change", mode)
+	v.lock.Unlock()
+
+	if ch != nil {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+	if cancel != nil {
+		cancel()
+	}
+	return true
+}
+
+// setFailoverLevel records which level decided the mode without touching the running topology.
+func (v *ProgramBus) setFailoverLevel(level string) {
+	if level == "" {
+		return
+	}
+	v.lock.Lock()
+	v.failoverLevel = level
+	v.lock.Unlock()
 }
 
 func (v *ProgramBus) failoverMode() string {
@@ -583,6 +674,7 @@ func (v *ProgramBus) queryStatus() ProgramStatus {
 		Source:          fmt.Sprintf("%v/%v", v.sourceApp, v.sourceStream),
 		Program:         fmt.Sprintf("%v/%v", v.programApp, v.programStream),
 		Mode:            v.mode,
+		FailoverLevel:   v.failoverLevel,
 		ProgramMetrics:  &v.metrics,
 		Failover:        v.failover,
 		PID:             v.pid,
@@ -643,10 +735,33 @@ func (v *ProgramBus) Run(ctx context.Context) {
 	go v.superviseAVOffset(ctx)
 	logger.Tf(ctx, "forward program bus run, %v", v.String())
 
-	if v.failoverMode() == forwardFailoverSlate {
-		v.runComposite(ctx)
-	} else {
-		v.runHold(ctx)
+	for {
+		runCtx, cancel := context.WithCancel(ctx)
+		mode := v.failoverMode()
+		v.lock.Lock()
+		v.runCancel = cancel
+		v.lock.Unlock()
+
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if mode == forwardFailoverSlate {
+				v.runComposite(runCtx)
+			} else {
+				v.runHold(runCtx)
+			}
+		}()
+
+		select {
+		case <-ctx.Done():
+			cancel()
+			<-done
+			return
+		case <-v.failoverChanged:
+			logger.Tf(ctx, "forward program failover changed, restarting publisher, mode=%v", v.failoverMode())
+			cancel()
+			<-done
+		}
 	}
 }
 

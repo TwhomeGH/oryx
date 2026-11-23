@@ -160,3 +160,46 @@ func normalizeForwardEndState(ctx context.Context) error {
 	}
 	return nil
 }
+
+// SRS_FORWARD_MIGRATE_FAILOVER marks that the per-target failover field was folded into the global
+// default. A per-target field could not be honoured once several targets share one program bus, so
+// keeping it as the effective value would preserve a lie.
+const SRS_FORWARD_MIGRATE_FAILOVER = "SRS_FORWARD_MIGRATE_FAILOVER"
+
+// migrateForwardFailover moves any "slate" per-target setting to the global default exactly once.
+func migrateForwardFailover(ctx context.Context) error {
+	if rdb == nil {
+		return nil
+	}
+	if v, err := rdb.Get(ctx, SRS_FORWARD_MIGRATE_FAILOVER).Result(); err != nil && err != redis.Nil {
+		return errors.Wrapf(err, "get %v", SRS_FORWARD_MIGRATE_FAILOVER)
+	} else if v != "" {
+		return nil
+	}
+
+	conf := forwardSlateConfigLoad(ctx)
+	slate := false
+	if b, err := rdb.Get(ctx, SRS_FORWARD_CONFIG).Result(); err != nil && err != redis.Nil {
+		logger.Wf(ctx, "forward migrate failover read config err %+v", err)
+	} else if b != "" {
+		var confs []ForwardConfigure
+		if json.Unmarshal([]byte(b), &confs) != nil {
+			logger.Wf(ctx, "forward migrate failover unmarshal err")
+		}
+		for _, c := range confs {
+			if c.Failover == forwardFailoverSlate {
+				slate = true
+				break
+			}
+		}
+	}
+
+	if slate && conf.Failover != forwardFailoverSlate {
+		conf.Failover = forwardFailoverSlate
+		if err := forwardSlateConfigSave(ctx, conf); err != nil {
+			return errors.Wrapf(err, "save global failover")
+		}
+		logger.Tf(ctx, "forward migrated per-target failover=slate to global default")
+	}
+	return rdb.Set(ctx, SRS_FORWARD_MIGRATE_FAILOVER, "1", 0).Err()
+}

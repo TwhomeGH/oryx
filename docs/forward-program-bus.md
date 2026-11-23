@@ -41,16 +41,27 @@ reconnect 參數：`-reconnect 1 -reconnect_at_eof 1 -reconnect_streamed 1
 -reconnect_on_http_error 4xx,5xx -reconnect_delay_max <N>`。用 `4xx,5xx`（而非僅 404）是因為
 平台把 `/live/*.flv` 反向代理到 SRS，串流不存在時可能回 **502**。
 
-### 兩種 failover 模式
+### 兩種 failover 模式（屬於「來源」，不是單一目標）
 
-每個 forward 目標有 `failover` 設定：
+節目源是每個來源一條（`app/stream`），所以 hold／composite 是**來源的屬性**：同一個來源的所有
+目標共用同一個節目源，不可能各自不同。解析規則為
 
-- `hold`（預設，空值同義）：來源離線時下游**凍結在最後一幀**（hold-last-frame），即
-  「複製最後一個可用畫面」。**零轉碼**（全鏈 `-c copy`）。
-- `slate`：來源離線時，ProgramBus 把 program 的 publisher 由 live relay 切成**預生成的備用
-  畫面**（純色 + 靜音 mp4，`-stream_loop -1 -c copy`），來源回來再切回 live。因為 fanout 用
-  HTTP-FLV+reconnect，切換造成的空窗只讓 fanout 重連輸入，**下游輸出連線不斷**。slate 本身
-  也是 `-c copy`，**不轉碼**。
+```
+failover = SRS_FORWARD_SOURCE_CONF[app/stream]  >  全域預設（SRS_FORWARD_SLATE.failover）  >  hold
+```
+
+- `hold`（預設）：**直通轉發、不合成**。節目源是一個 `-c copy` 的 relay 讀來源（HTTP-FLV +
+  reconnect）再發佈到 `__forward_<app>_<stream>`，fanout 只讀節目源。
+  - 來源短暫卡頓（SRS 佇列內）→ 下游凍結最後一格。
+  - 來源中斷超過 SRS 發佈逾時（約 15 秒）→ 節目源被踢、下游收到 EOF 後**自動重連**。
+  - **來源重推不會讓 N 個下游一起掉線**——這正是多生那一層轉發買到的東西。
+- `composite`（設定值 `slate`）：單一 publisher 常駐，
+  `[base=color+drawtext 時鐘][source]overlay=eof_action=pass` + `[silence][src]amix`，
+  來源結束時自動透出備援畫面，**不重新發佈**（無空窗）。代價是固定幀率重新編碼，
+  VFR 節奏會變成 CFR。
+
+模式變更（設定頁或每來源覆寫）會**主動重建節目源**：`ProgramBus.applyFailover` 取消當前
+run，`Run()` 以新拓撲重新 dispatch，事件時間線記錄 `failover-change`。一次換手約 2–5 秒下游空窗。
 
 ### 元件
 

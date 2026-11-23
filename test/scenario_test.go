@@ -1691,8 +1691,9 @@ func TestScenario_WithStream_PublishRtmpForwardPlatform(t *testing.T) {
 }
 
 // testForwardKeepalive verifies that a source outage does not interrupt the downstream publish.
-// With failover="" (hold) the downstream holds the last frame; with failover="slate" the program
-// switches to a fallback slate. In both cases the fanout must not restart.
+// With hold the downstream freezes on the last frame; with slate the program composites a fallback
+// screen. Failover is a per-SOURCE policy (the program bus is per source), so the slate case sets
+// the source override instead of a per-target field, which can no longer be honoured.
 func testForwardKeepalive(t *testing.T, failover string, expectSlate bool) {
 	desc := "轉推：來源中斷時下游不斷線（hold last frame）"
 	if expectSlate {
@@ -1828,6 +1829,24 @@ func testForwardKeepalive(t *testing.T, failover string, expectSlate bool) {
 	case <-ctx.Done():
 		return
 	case <-time.After(3 * time.Second):
+	}
+
+	// Failover belongs to the source: set the per-source override for this test's stream, and clear
+	// it afterwards so a later test inherits the global default again.
+	if failover == "slate" {
+		if err := NewApi().WithAuth(ctx, "/terraform/v1/ffmpeg/forward/source", map[string]string{
+			"action": "update", "source": "live/" + streamID, "failover": "slate",
+		}, nil); err != nil {
+			r0 = errors.Wrapf(err, "set source failover=%v", failover)
+			return
+		}
+		defer func() {
+			if err := NewApi().WithAuth(ctx, "/terraform/v1/ffmpeg/forward/source", map[string]string{
+				"action": "update", "source": "live/" + streamID, "failover": "",
+			}, nil); err != nil {
+				logger.Wf(ctx, "clear source failover err %+v", err)
+			}
+		}()
 	}
 
 	// Enable the forward to the local target.

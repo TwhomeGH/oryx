@@ -237,7 +237,8 @@
         "connect": "connection lost",
         "rejected": "rejected"
       },
-      "autoSourceNone": "no active source yet; it will bind automatically once you publish"
+      "autoSourceNone": "no active source yet; it will bind automatically once you publish",
+      "failoverMoved": "Failover is decided per source, currently: {{mode}}. Change it in Settings → Streaming engine → Forward fallback."
     },
     "camera": {
       "s3": "There is no stream. Please start the live event and wait for about 30 seconds, the list will update automatically.",
@@ -889,7 +890,12 @@
       "outputRate": "Output frame rate",
       "outputRateAuto": "follow the source",
       "outputRateFixed": "fixed",
-      "outputRateHint": "Applies only to the paths that re-encode (slate failover and forced CFR); copy/repair never sets -r and keeps the source cadence. A value above the source rate is clamped to the source (no invented frames)."
+      "outputRateHint": "Applies only to the paths that re-encode (slate failover and forced CFR); copy/repair never sets -r and keeps the source cadence. A value above the source rate is clamped to the source (no invented frames).",
+      "failoverTitle": "Source outage handling (all forward targets on this node)",
+      "failoverHint": "Failover belongs to the SOURCE, not to a single target: every target reading the same source shares one program bus, so they cannot differ.",
+      "failoverHold": "Direct relay (freeze last frame)",
+      "failoverSlate": "Composite fallback screen (clock + text)",
+      "failoverEffect": "Direct relay: a short stall freezes the last frame; past the SRS publish timeout (~15s) the program disappears, downstream drops and reconnects automatically — but a source republish does not drop every downstream at once. Composite: keeps producing a fallback screen during an outage, at the cost of re-encoding at a fixed rate (VFR becomes CFR)."
     },
     "coms": {
       "srs4": "SRS(Stable)",

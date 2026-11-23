@@ -18,7 +18,11 @@ import (
 // explanatory text shown below it, and an optional policy to stop a forward when the source has
 // been offline for a while (so a permanently-ended live does not keep showing the slate forever).
 type forwardSlateConfig struct {
-	TZ                 string `json:"tz"`
+	TZ string `json:"tz"`
+	// Failover is the DEFAULT failover mode for every source (hold|slate). A per-source override
+	// lives in SRS_FORWARD_SOURCE_CONF, because the program bus - and therefore the hold/composite
+	// topology - belongs to a source, not to an individual downstream target.
+	Failover           string `json:"failover"`
 	Text               string `json:"text"`
 	OfflineStopEnabled bool   `json:"offlineStopEnabled"`
 	OfflineStopMinutes int    `json:"offlineStopMinutes"`
@@ -81,6 +85,7 @@ func defaultForwardSlateConfig() forwardSlateConfig {
 		OutputPresets:      map[string]string{"nvenc": "p4", "x264": "veryfast"},
 		EndText:            forwardSlateDefaultEndText,
 		EndGraceSeconds:    30,
+		Failover:           forwardFailoverHold,
 	}
 }
 
@@ -110,6 +115,9 @@ func forwardSlateConfigLoad(ctx context.Context) forwardSlateConfig {
 		} else {
 			logger.Tf(ctx, "forward slate migrated endGraceSeconds 60->30")
 		}
+	}
+	if conf.Failover != forwardFailoverSlate {
+		conf.Failover = forwardFailoverHold
 	}
 	if conf.OutputRateMode == "" {
 		conf.OutputRateMode = "auto"
@@ -190,6 +198,12 @@ func forwardSlateConfigSave(ctx context.Context, conf forwardSlateConfig) error 
 	}
 	if conf.OutputCQ > 51 {
 		return errors.Errorf("invalid outputCQ=%v", conf.OutputCQ)
+	}
+	if conf.Failover == "" {
+		conf.Failover = forwardFailoverHold
+	}
+	if conf.Failover != forwardFailoverHold && conf.Failover != forwardFailoverSlate {
+		return errors.Errorf("invalid failover=%v", conf.Failover)
 	}
 	switch conf.NormalizeMode {
 	case "", "auto", "cfr", "passthrough", "off":

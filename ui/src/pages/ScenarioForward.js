@@ -396,21 +396,9 @@ function ScenarioForwardImpl({ defaultActiveKey, defaultSecrets }) {
                 </Form.Group>
                 <Form.Group className="mb-3">
                   <Form.Label>{t('forward.failover')}</Form.Label>
-                  <Form.Text> * {t('forward.failoverHint')}</Form.Text>
-                  <Form.Select defaultValue={conf.failover || ''} onChange={(e) => updateConfigObject({ ...conf, failover: e.target.value })}>
-                    <option value=''>{t('forward.failoverHold')}</option>
-                    <option value='slate'>{t('forward.failoverSlate')}</option>
-                  </Form.Select>
-                  {/* The price of slate is structural, not a tuning knob: say it where the choice is made,
-                      instead of only in the diagnostics panel after the fact. */}
-                  {(conf.failover === 'slate') && (
-                    <div className="form-text text-warning">{t('forward.failoverSlateCost')}</div>
-                  )}
-                  <pre className="small text-muted mt-1 mb-0" style={{whiteSpace: 'pre-wrap'}}>
-{`slate: [base=color+drawtext 時鐘][source]overlay=eof_action=pass + [silence][src]amix
-       h264_nvenc|libx264 -preset ... -g <keyframeSeconds × 來源 fps> -c:a aac
-hold : -c copy（不轉碼，斷源時凍結最後一格）`}
-                  </pre>
+                  <Form.Text className="d-block text-muted">
+                    {t('forward.failoverMoved', {mode: running?.programFailover === 'slate' ? t('settings.failoverSlate') : t('settings.failoverHold')})}
+                  </Form.Text>
                 </Form.Group>
                 {conf?.allowCustom && (
                   <Row>

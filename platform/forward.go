@@ -543,7 +543,62 @@ func (v *ForwardWorker) Handle(ctx context.Context, handler *http.ServeMux) erro
 				if err := forwardSlateConfigSave(ctx, conf); err != nil {
 					return err
 				}
+				// The default is a policy, not a stored value: rebuild the sources that changed.
+				if v.programWorker != nil {
+					v.programWorker.ReapplyFailover(ctx)
+				}
 				ohttp.WriteData(ctx, w, r, forwardSlateConfigLoad(ctx))
+			default:
+				return errors.Errorf("invalid action=%v", action)
+			}
+			return nil
+		}(); err != nil {
+			ohttp.WriteError(ctx, w, r, err)
+		}
+	})))
+
+	// Per-source failover override. The program bus is per source, so this is the level at which
+	// hold (direct relay) vs slate (composite) can actually differ.
+	ep = "/terraform/v1/ffmpeg/forward/source"
+	logger.Tf(ctx, "Handle %v", ep)
+	handler.Handle(ep, middlewareAuthTokenInBody(ctx, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := func() error {
+			var action string
+			body := struct {
+				Action   *string `json:"action"`
+				Source   string  `json:"source"`
+				Failover string  `json:"failover"`
+			}{Action: &action}
+			if err := ParseBody(ctx, r.Body, &body); err != nil {
+				return errors.Wrapf(err, "parse body")
+			}
+			conf := struct {
+				Source   string
+				Failover string
+			}{Source: body.Source, Failover: body.Failover}
+			app, stream, ok := splitProgramKey(conf.Source)
+			if !ok {
+				return errors.Errorf("invalid source=%v", conf.Source)
+			}
+			switch action {
+			case "", "query":
+				override := forwardSourceFailoverOverride(ctx, app, stream)
+				effective, level := resolveForwardFailover(ctx, app, stream)
+				ohttp.WriteData(ctx, w, r, map[string]interface{}{
+					"source": conf.Source, "override": override,
+					"effective": effective, "level": level,
+				})
+			case "update":
+				if err := forwardSourceFailoverSave(ctx, app, stream, conf.Failover); err != nil {
+					return err
+				}
+				if v.programWorker != nil {
+					v.programWorker.ReapplyFailover(ctx)
+				}
+				effective, level := resolveForwardFailover(ctx, app, stream)
+				ohttp.WriteData(ctx, w, r, map[string]interface{}{
+					"source": conf.Source, "effective": effective, "level": level,
+				})
 			default:
 				return errors.Errorf("invalid action=%v", action)
 			}
@@ -680,6 +735,9 @@ func (v *ForwardWorker) Handle(ctx context.Context, handler *http.ServeMux) erro
 					}
 					if len(status.Rejections) > 0 {
 						elem["rejections"] = status.Rejections
+					}
+					if status.FailoverLevel != "" {
+						elem["failoverLevel"] = status.FailoverLevel
 					}
 					if status.SourceBound != "" {
 						elem["boundSource"] = status.SourceBound
@@ -1029,6 +1087,8 @@ type ForwardTask struct {
 	// operator who configured auto still needs to see which stream it actually chose.
 	sourceBoundAt *time.Time
 	sourceMode    string
+	// failoverLevel records which level decided this source's failover mode.
+	failoverLevel string
 	// rejections counts platform-side failures by class (auth/handshake/dns/...), so the operator
 	// can tell "the platform refused our key" from "the network is flaky" without reading stderr.
 	rejections map[string]*ForwardRejection
@@ -1055,11 +1115,13 @@ type ForwardTaskStatus struct {
 	Input        string
 	Program      string
 	// The source actually bound, how it was chosen, and whether a pinned source is still missing.
-	SourceBound         string
-	SourceMode          string
-	SourceBoundAt       string
-	SourcePending       string
-	SourcePinned        string
+	SourceBound   string
+	SourceMode    string
+	SourceBoundAt string
+	SourcePending string
+	SourcePinned  string
+	// FailoverLevel says which level decided the mode: source override, global default, or default.
+	FailoverLevel       string
 	ProgramMode         string
 	ProgramFailover     string
 	ProgramSourceActive bool
@@ -1303,6 +1365,10 @@ func (v *ForwardTask) queryStatus() ForwardTaskStatus {
 			p := bus.queryStatus()
 			ps = &p
 			status.ProgramMode, status.ProgramFailover = ps.Mode, ps.Failover
+			status.FailoverLevel = ps.FailoverLevel
+			if status.FailoverLevel == "" {
+				status.FailoverLevel = v.failoverLevel
+			}
 			status.ProgramSourceActive, status.ProgramSwitches = ps.SourceActive, ps.Switches
 			if ps.LastError != "" && (ps.AttemptAt.IsZero() || ps.LastErrorAt.After(ps.AttemptAt)) {
 				status.ProgramLastError = ps.LastError
@@ -2375,9 +2441,15 @@ func (v *ForwardTask) bindProgram(ctx context.Context, app, stream string) {
 	v.sourceApp, v.sourceStream = app, stream
 	v.lock.Unlock()
 
-	failover := v.configSnapshot().Failover
+	// Failover belongs to the SOURCE (the program bus is per source). Resolution:
+	// per-source override > global default > hold. The per-target field is no longer read.
+	failover, failoverLevel := resolveForwardFailover(ctx, app, stream)
+	v.lock.Lock()
+	v.failoverLevel = failoverLevel
+	v.lock.Unlock()
+	v.addEvent("failover", describeFailoverSource(app, stream, failover, failoverLevel))
 	if v.forwardWorker != nil && v.forwardWorker.programWorker != nil {
-		v.forwardWorker.programWorker.EnsureProgram(app, stream, failover)
+		v.forwardWorker.programWorker.EnsureProgram(app, stream, failover, failoverLevel)
 	}
 
 	logger.Tf(ctx, "forward bind program, platform=%v, source=%v/%v, program=%v, failover=%v",

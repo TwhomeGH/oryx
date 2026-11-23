@@ -4,7 +4,7 @@
 >
 > 更新：`python scripts/tools/gen-api-reference.py`；CI 以 `--check` 驗證是否過期。
 
-共 **148** 個 `/terraform/v1` 端點。認證欄位：
+共 **149** 個 `/terraform/v1` 端點。認證欄位：
 
 | 值 | 意義 |
 | --- | --- |
@@ -14,7 +14,7 @@
 
 動作欄位列出該處理函式 `switch action` 的分支值；`單一` 表示該端點沒有 action 分支。
 
-說明取自處理函式的註解；沒有註解時由路徑推導中文標籤（例：`mgmt/gpu/query` → GPU · 查詢），所以不會出現空白列。目前 **129** 個是推導標籤、**19** 個有散文說明。
+說明取自處理函式的註解；沒有註解時由路徑推導中文標籤（例：`mgmt/gpu/query` → GPU · 查詢），所以不會出現空白列。目前 **129** 個是推導標籤、**20** 個有散文說明。
 
 ## ai（21）
 
@@ -85,7 +85,7 @@
 | `/terraform/v1/dubbing/task-tts` | 單一 | query token | 配音 · 任務語音合成 | | `handleDubbingService`（dubbing.go） |
 | `/terraform/v1/dubbing/update` | 單一 | body token | 配音 · 更新 | | `handleDubbingService`（dubbing.go） |
 
-## ffmpeg（20）
+## ffmpeg（21）
 
 | 端點 | 動作 | 認證 | 說明 | 文件 | 實作 |
 | --- | --- | --- | --- | --- | --- |
@@ -96,6 +96,7 @@
 | `/terraform/v1/ffmpeg/forward/enabled` | delete, metrics, sessions, timing, toggle, update | body token | The global forward switch: query or toggle whether all forwarding is paused, without changing each target's own enabled preference. | | `ForwardWorker.Handle`（forward.go） |
 | `/terraform/v1/ffmpeg/forward/secret` | delete, metrics, sessions, timing, toggle, update | body token | 轉播 · 金鑰設定 | `forward-architecture.md`, `forward-program-bus.md`, `forward-quick-test.md` | `ForwardWorker.Handle`（forward.go） |
 | `/terraform/v1/ffmpeg/forward/slate` | delete, metrics, sessions, timing, toggle, update | body token | The fallback slate configuration: timezone of the clock, the explanatory text, and whether to stop a forward after the source has been offline for a while. | | `ForwardWorker.Handle`（forward.go） |
+| `/terraform/v1/ffmpeg/forward/source` | delete, metrics, sessions, timing, toggle, update | body token | Per-source failover override. The program bus is per source, so this is the level at which hold (direct relay) vs slate (composite) can actually differ. | | `ForwardWorker.Handle`（forward.go） |
 | `/terraform/v1/ffmpeg/forward/streams` | delete, metrics, sessions, timing, toggle, update | body token | 轉播 · 串流 | `forward-architecture.md`, `forward-quick-test.md` | `ForwardWorker.Handle`（forward.go） |
 | `/terraform/v1/ffmpeg/transcode/apply` | 單一 | body token | 轉碼 · 套用 | | `TranscodeWorker.Handle`（trancode.go） |
 | `/terraform/v1/ffmpeg/transcode/query` | 單一 | body token | 轉碼 · 查詢 | | `TranscodeWorker.Handle`（trancode.go） |

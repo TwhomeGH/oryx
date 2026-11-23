@@ -1278,6 +1278,18 @@ function SettingForwardSlate() {
       label={t('settings.forwardMaster')} checked={!!master} onChange={e => updateMaster(e.target.checked)} />
     <Form.Text className="text-muted d-block mb-3">{t('settings.forwardMasterHint')}</Form.Text>
     <hr/>
+    <h6>{t('settings.failoverTitle')}</h6>
+    <p className="text-muted small">{t('settings.failoverHint')}</p>
+    <Form.Group className="mb-3">
+      <Form.Check inline type="radio" name="forward-failover" id="forward-failover-hold"
+        label={t('settings.failoverHold')} checked={(conf.failover || 'hold') === 'hold'}
+        onChange={() => setConf({...conf, failover: 'hold'})} />
+      <Form.Check inline type="radio" name="forward-failover" id="forward-failover-slate"
+        label={t('settings.failoverSlate')} checked={conf.failover === 'slate'}
+        onChange={() => setConf({...conf, failover: 'slate'})} />
+      <Form.Text className="text-muted d-block">{t('settings.failoverEffect')}</Form.Text>
+    </Form.Group>
+    <hr/>
     <h6>{t('settings.slateTitle')}</h6>
     <p className="text-muted small">{t('settings.slateHint')}</p>
     <Form.Group className="mb-3">
