@@ -43,6 +43,7 @@
 - [ ] 管線歷史延長保留 — Valkey 只保留 1 小時（720 筆 × 5s）；更長需寫 JSONL 或外部 TSDB
 - [x] 來源綁定可見化 — 「影片源」改為下拉（自動／活躍清單／手動預先綁定），排除各目標輸出與 `__forward_*`；狀態顯示 `boundSource`、`sourceMode`（auto／pinned）、`boundAt`，指定但未推流時顯示「等待來源上線」
 - [x] 備援歸屬改為來源 — `failover = SRS_FORWARD_SOURCE_CONF[app/stream] > 全域預設 > hold`；每目標欄位不再讀取；模式變更會重建節目源並記錄 `failover-change`；狀態新增 `failoverLevel`（source／global／default）
+- [ ] 節目源停滯看門狗對「稀疏來源」誤判 — 1.9fps／1.5 秒間距的合成來源在啟動後 10 秒內被判停滯兩次並自動切 composite（program-fallback），使 copy 計畫幾乎不會存活；需以實測 advance 間隔調整門檻或改用來源 frames 計數，避免把健康的低幀率來源當成停滯
 - [ ] 每來源覆寫的編輯器 — 目前每來源覆寫只有 API（`forward/source`）；多來源時需要「僅此來源」的介面（單一來源已由設定頁正確處理）
 - [ ] （已知限制）結束直播的重建空窗 — 換字必須重建節目源，結束瞬間下游約 5 秒空窗；這是本鏡像 ffmpeg 沒有可用的執行期改字通道所致
 - [ ] （已知限制）slate 與 hold 的取捨 — `hold` 零空窗但凍結畫面；`slate` 有 2–5 秒換手空窗。見 [docs/forward-program-bus.md](docs/forward-program-bus.md)
