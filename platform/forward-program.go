@@ -786,15 +786,33 @@ func (v *ProgramBus) Run(ctx context.Context) {
 // it survives a source outage and keeps the program published; the downstream stays connected
 // and holds the last frame until the source recovers.
 func (v *ProgramBus) runHold(ctx context.Context) {
-	// Normalize needs the source frame rate for -r and the GOP; probe it before the first publish
-	// (the composite path does the same for its slate base).
-	if forwardSlateConfigLoad(ctx).Normalize {
+	conf := forwardSlateConfigLoad(ctx)
+	// Only the forced-CFR plan needs the source rate/audio before publishing (-r, GOP, audio
+	// bitrate). A copy/repair relay does not, so probing first only delayed the first picture:
+	// measured on a sparse source, the probes added ~15s and the input analysis another ~20s.
+	if forwardNormalizeMode(conf) == "cfr" {
 		v.probeSourceSize(ctx)
 		v.probeSourceAudio(ctx)
 	}
 	if err := v.switchPublisher(ctx, programModeLive); err != nil {
 		logger.Wf(ctx, "forward program start relay err %+v", err)
 	}
+	// Measure the source cadence AFTER publishing, in the background: it labels the stream and
+	// drives the sparse diagnostic, but no plan decision depends on it (auto never forces CFR).
+	go func() {
+		verdict, err := v.probeSourceCadence(ctx)
+		if err != nil {
+			return
+		}
+		v.setSourceCadence(verdict)
+		// The plan itself does not change (auto never forces CFR), but its stated reason does:
+		// replace "unmeasured" with the measured answer so the console stops saying it is unknown.
+		if plan, why := v.normalizePlan(conf); plan == "copy" {
+			v.lock.Lock()
+			v.plan, v.planReason = plan, why
+			v.lock.Unlock()
+		}
+	}()
 
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -1278,6 +1296,10 @@ func (v *ProgramBus) runPublisherOnce(ctx context.Context, mode string) error {
 			// writes nothing and SRS kills it after publish.normal_timeout (7s). Treat 5s of
 			// silence as an error so the reconnect path takes over instead of hanging.
 			"-rw_timeout", "5000000",
+			// Bound the input analysis window. With the defaults, a sparse source kept ffmpeg
+			// probing for ~20s before its first output frame (measured 20.9s vs 1.6s on a 30fps
+			// source), so viewers waited that long for any picture.
+			"-analyzeduration", "2000000", "-probesize", "500000",
 			"-i", srcURL,
 		)
 		// With the global normalize option on, the program is transcoded ONCE here so every
@@ -1352,6 +1374,7 @@ func (v *ProgramBus) runPublisherOnce(ctx context.Context, mode string) error {
 			// See the live branch: a silent socket must not block the whole graph, otherwise the
 			// composite stops emitting frames and SRS drops the publisher.
 			"-rw_timeout", "5000000",
+			"-analyzeduration", "2000000", "-probesize", "500000",
 			"-i", srcURL,
 			"-filter_complex", filter,
 			"-map", "[v]", "-map", "[a]",
@@ -1888,6 +1911,19 @@ func (v *ProgramBus) maybeRepair(reason string) {
 	}
 }
 
+// forwardNormalizeMode maps the config (including the legacy boolean) to the effective mode.
+func forwardNormalizeMode(conf forwardSlateConfig) string {
+	mode := conf.NormalizeMode
+	if mode == "" {
+		if conf.Normalize {
+			mode = "auto"
+		} else {
+			mode = "off"
+		}
+	}
+	return mode
+}
+
 // normalizePlan decides how the live program handles the source timeline.
 // "copy" preserves the source exactly (CFR source or a variable-rate source we choose to keep),
 // "cfr" transcodes onto a fixed grid. CFR is lossy (duplicate frames, VFR timing unrecoverable), so
@@ -2201,8 +2237,12 @@ func (v *ProgramBus) probeSourceSize(ctx context.Context) {
 // instead of upscaling a low-bitrate source to 128kbps.
 func (v *ProgramBus) probeSourceAudio(ctx context.Context) {
 	url := fmt.Sprintf("http://localhost:%v/%v/%v.flv", forwardProgramHTTPPort, v.sourceApp, v.sourceStream)
-	for attempt := 0; attempt < 10; attempt++ {
-		out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "a:0",
+	for attempt := 0; attempt < 6; attempt++ {
+		// Bound the analysis window: with the defaults this probe took 19s on a sparse live FLV
+		// (measured), which delayed the program publisher by the same amount before any video.
+		out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error",
+			"-analyzeduration", "2000000", "-probesize", "500000",
+			"-select_streams", "a:0",
 			"-show_entries", "stream=bit_rate,sample_rate", "-of", "default=nw=1", url).Output()
 		if err == nil {
 			// csv=p=0 orders fields by the stream's own layout (seen: sample_rate before
