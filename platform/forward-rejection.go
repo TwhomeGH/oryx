@@ -19,9 +19,13 @@ var forwardRejectionRules = []struct {
 	kind     string
 	patterns []string
 }{
-	{"auth", []string{"401", "403", "unauthorized", "authentication failed", "authentication", "access denied",
-		"invalid key", "invalid stream key", "stream key", "permission denied", "forbidden"}},
-	{"handshake", []string{"handshake", "ssl", "tls", "certificate", "rtmps"}},
+	{"auth", []string{"401", "403", "unauthorized", "authentication failed", "access denied",
+		"invalid key", "invalid stream key", "permission denied", "forbidden"}},
+	// Specific TLS wording only. Bare "ssl"/"tls" matched ffmpeg's own build banner ("--enable-openssl"),
+	// which produced a critical "TLS handshake failed" alert for every target pointing at plain RTMP.
+	{"handshake", []string{"tls handshake", "handshake failure", "handshake failed", "ssl error",
+		"ssl_connect", "ssl routines", "certificate verify failed", "certificate has expired",
+		"self-signed certificate", "tlsv1 alert", "wrong version number", "unknown ca", "sslv3"}},
 	{"dns", []string{"name or service not known", "getaddrinfo", "name resolution", "nodename nor servname"}},
 	{"timeout", []string{"timed out", "timeout", "i/o timeout"}},
 	{"connect", []string{"connection refused", "network is unreachable", "no route to host", "connection reset",
@@ -32,10 +36,23 @@ var forwardRejectionRules = []struct {
 
 // classifyForwardRejection maps a fanout stderr line to a failure class, or "" when the line is not
 // a platform-side rejection (progress lines, codec chatter).
+// isForwardBannerLine reports ffmpeg's capability banner. It names every library it was built
+// with, so words like "openssl" appear on a healthy start-up and must never be classified.
+func isForwardBannerLine(l string) bool {
+	if strings.HasPrefix(l, "ffmpeg version") || strings.HasPrefix(l, "built with") ||
+		strings.HasPrefix(l, "configuration:") || strings.HasPrefix(l, "libav") ||
+		strings.HasPrefix(l, "libsw") {
+		return true
+	}
+	return strings.Contains(l, "copyright (c) 2000-")
+}
+
 func classifyForwardRejection(line string) string {
-	l := strings.ToLower(line)
-	// ffmpeg's progress and normal start-up lines contain numbers that look like status codes.
-	if strings.HasPrefix(l, "frame=") || strings.HasPrefix(l, "size=") || strings.HasPrefix(l, "video:") {
+	l := strings.ToLower(strings.TrimSpace(line))
+	// ffmpeg's progress, banner and normal start-up lines contain words/numbers that look like
+	// errors; classifying them produces false critical alerts.
+	if strings.HasPrefix(l, "frame=") || strings.HasPrefix(l, "size=") || strings.HasPrefix(l, "video:") ||
+		isForwardBannerLine(l) {
 		return ""
 	}
 	for _, rule := range forwardRejectionRules {

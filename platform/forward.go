@@ -2179,7 +2179,7 @@ func (v *ForwardTask) Run(ctx context.Context) error {
 			if kind := classifyForwardRejection(err.Error()); kind != "" {
 				if first := v.noteRejection(kind, err.Error()); first && (kind == "auth" || kind == "handshake") {
 					v.raiseAlert("platform-reject", "critical",
-						alertMessage("平台端拒絕（%v）：%v", rejectionLabel(kind), err))
+						alertMessage("平台端拒絕（%v）：%v", rejectionLabel(kind), truncateRejection(err.Error())))
 				}
 			}
 			delay := v.markFailure(err)
@@ -2720,7 +2720,7 @@ func (v *ForwardTask) doForward(ctx context.Context) error {
 					if first := v.noteRejection(kind, line); first && (kind == "auth" || kind == "handshake") {
 						// Credentials and TLS cannot be fixed by retrying: surface it once, loudly.
 						v.raiseAlert("platform-reject", "critical",
-							alertMessage("平台端拒絕（%v）：%v", rejectionLabel(kind), line))
+							alertMessage("平台端拒絕（%v）：%v", rejectionLabel(kind), truncateRejection(line)))
 					}
 				}
 			}

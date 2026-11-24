@@ -53,3 +53,32 @@ func TestNoteRejectionCounts(t *testing.T) {
 		t.Fatalf("label %q", got)
 	}
 }
+
+// TestForwardRejectionIgnoresBanner pins the false positive that produced a critical "TLS handshake
+// failed" alert for a plain RTMP target: ffmpeg prints its build configuration on every start, and
+// that banner contains "--enable-openssl".
+func TestForwardRejectionIgnoresBanner(t *testing.T) {
+	banner := []string{
+		`ffmpeg version N-128532-g5d85b7bfb2-20261106 Copyright (c) 2000-2026 the FFmpeg developers`,
+		`  built with gcc 16.2.0 (crosstool-NG 1.29.0.7_b1a94f6)`,
+		`  configuration: --prefix=/ffbuild/prefix --enable-gpl --enable-openssl --enable-libx264`,
+		`  libavutil      61. 20.100 / 61. 20.100`,
+		`  libswresample   6.  1.100 /  6.  1.100`,
+	}
+	for _, line := range banner {
+		if kind := classifyForwardRejection(line); kind != "" {
+			t.Errorf("banner line classified as %q: %v", kind, line)
+		}
+	}
+	// Real TLS failures must still be classified.
+	real := []string{
+		`[rtmps @ 0x1] TLS error: handshake failure`,
+		`SSL_connect failed: certificate verify failed`,
+		`tlsv1 alert unknown ca`,
+	}
+	for _, line := range real {
+		if kind := classifyForwardRejection(line); kind != "handshake" {
+			t.Errorf("real TLS line classified as %q, want handshake: %v", kind, line)
+		}
+	}
+}
