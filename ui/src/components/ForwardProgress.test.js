@@ -37,6 +37,18 @@ describe('ForwardProgress', () => {
     }
   });
 
+  it('explains a sparse source and an unmeasured cadence', () => {
+    render(<ForwardProgress log={log} metrics={metrics}
+      programPlan="copy" programPlanReason="auto-unmeasured" programSourceRate={30}
+      programSourceSparse programSourceSparseFrom="output"
+      programSourceP90GapMS={490} programSourceLongGaps={0} />);
+    // The reason code is translated, not shown raw.
+    expect(screen.getByText(/forward.progress.noteAutoUnmeasured/)).toBeTruthy();
+    // Sparse output is described with the measured fps/gap, not as a VFR verdict.
+    expect(screen.getByText(/forward.progress.sourceSparseHintOutput/)).toBeTruthy();
+    expect(screen.getByText(/forward.progress.sourceSparseLabel/)).toBeTruthy();
+  });
+
   it('draws a trend once there are enough samples', () => {
     const {container, rerender} = render(<ForwardProgress log={log} metrics={{avgFps: 24}} />);
     rerender(<ForwardProgress log={log} metrics={{avgFps: 25}} />);
