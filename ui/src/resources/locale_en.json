@@ -202,7 +202,13 @@
         "timeline": "Diagnostic timeline",
         "logs": "Recent logs",
         "running": "live",
-        "inProgress": "in progress"
+        "inProgress": "in progress",
+        "source": "source",
+        "sparse": "sparse",
+        "audio": "audio",
+        "plan": "program plan",
+        "program": "program (command and log)",
+        "programArgs": "command"
       },
       "timing": {
         "title": "Source timing captures (newest 5)",
@@ -899,7 +905,9 @@
       "failoverHint": "Failover belongs to the SOURCE, not to a single target: every target reading the same source shares one program bus, so they cannot differ.",
       "failoverHold": "Direct relay (freeze last frame)",
       "failoverSlate": "Composite fallback screen (clock + text)",
-      "failoverEffect": "Direct relay: a short stall freezes the last frame; past the SRS publish timeout (~15s) the program disappears, downstream drops and reconnects automatically — but a source republish does not drop every downstream at once. Composite: keeps producing a fallback screen during an outage, at the cost of re-encoding at a fixed rate (VFR becomes CFR)."
+      "failoverEffect": "Direct relay: a short stall freezes the last frame; past the SRS publish timeout (~15s) the program disappears, downstream drops and reconnects automatically — but a source republish does not drop every downstream at once. Composite: keeps producing a fallback screen during an outage, at the cost of re-encoding at a fixed rate (VFR becomes CFR).",
+      "sourceArchive": "Keep the raw source (before normalize)",
+      "sourceArchiveHint": "Saves a -c copy of the source so a timeline problem can be reproduced later. Off by default: about 2.7GB/hour at 6Mbps, keeps the newest 2 runs, skipped when free space is below 5GB."
     },
     "coms": {
       "srs4": "SRS(Stable)",

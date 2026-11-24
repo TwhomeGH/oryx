@@ -19,6 +19,9 @@ import (
 // been offline for a while (so a permanently-ended live does not keep showing the slate forever).
 type forwardSlateConfig struct {
 	TZ string `json:"tz"`
+	// SourceArchive keeps a raw (-c copy) copy of the source before any normalize, so a timeline
+	// problem can be reproduced later. Off by default: it costs disk (an hour of 6Mbps ≈ 2.7GB).
+	SourceArchive bool `json:"sourceArchive"`
 	// Failover is the DEFAULT failover mode for every source (hold|slate). A per-source override
 	// lives in SRS_FORWARD_SOURCE_CONF, because the program bus - and therefore the hold/composite
 	// topology - belongs to a source, not to an individual downstream target.

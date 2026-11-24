@@ -1310,6 +1310,11 @@ function SettingForwardSlate() {
       <Form.Text className="text-muted">{t('settings.slateOfflineStopHint')}</Form.Text>
     </Form.Group>
     <Form.Group className="mb-3">
+      <Form.Check type="checkbox" label={t('settings.sourceArchive')} checked={!!conf.sourceArchive}
+        onChange={e => setConf({...conf, sourceArchive: e.target.checked})} />
+      <Form.Text className="text-muted">{t('settings.sourceArchiveHint')}</Form.Text>
+    </Form.Group>
+    <Form.Group className="mb-3">
       <Form.Label>{t('settings.slateOfflineMinutes')}</Form.Label>
       <Form.Control as="input" type="number" min="1" max="1440" disabled={!conf.offlineStopEnabled}
         value={conf.offlineStopMinutes || 5} onChange={e => setConf({...conf, offlineStopMinutes: Number(e.target.value) || 5})} />

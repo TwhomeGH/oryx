@@ -180,7 +180,7 @@ func (v *ForwardWorker) Handle(ctx context.Context, handler *http.ServeMux) erro
 				return errors.Wrapf(err, "parse body")
 			}
 
-			allowedActions := []string{"update", "delete", "toggle", "end", "cancel-end", "metrics", "sessions", "timing", "alerts", "alerts-ack"}
+			allowedActions := []string{"update", "delete", "toggle", "end", "cancel-end", "metrics", "sessions", "timing", "origin", "alerts", "alerts-ack"}
 			allowedPlatforms := []string{"wx", "bilibili", "kuaishou"}
 			if action != "" {
 				if !slicesContains(allowedActions, action) {
@@ -404,6 +404,22 @@ func (v *ForwardWorker) Handle(ctx context.Context, handler *http.ServeMux) erro
 					return err
 				}
 				ohttp.WriteData(ctx, w, r, sessions)
+				return nil
+			case "origin":
+				// O5: list the retained raw source archives for this target's bound source.
+				target := v.GetTask(userConf.Platform)
+				if target == nil {
+					return errors.Errorf("unknown platform=%v", userConf.Platform)
+				}
+				app, stream := target.timingSource()
+				if app == "" || stream == "" {
+					ohttp.WriteData(ctx, w, r, map[string]interface{}{"files": []interface{}{}})
+					return nil
+				}
+				ohttp.WriteData(ctx, w, r, map[string]interface{}{
+					"source": fmt.Sprintf("%v/%v", app, stream),
+					"files":  forwardOriginFiles(app, stream),
+				})
 				return nil
 			case "timing":
 				// List the retained source-timing captures (original PTS/DTS per packet) for one

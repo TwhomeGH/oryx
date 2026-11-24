@@ -69,6 +69,14 @@ export default function ForwardSessions({ platform }) {
                 <tr>
                   <td colSpan={4} className="p-2 border-top">
                     {s.lastError && <div className="small text-danger mb-1">{s.lastError}</div>}
+                    {s.source && <div className="small text-muted mb-1">
+                      {t('forward.sessions.source')}: {s.source.width}x{s.source.height}@{s.source.rate}
+                      {' · '}{s.source.cfr ? 'CFR' : 'VFR'}
+                      {s.source.sparse ? ` · ${t('forward.sessions.sparse')}` : ''}
+                      {' · '}{t('forward.sessions.audio')}: {s.source.audioKbps}k {s.source.sampleRate}Hz
+                      {s.programPlan ? ` · ${t('forward.sessions.plan')}: ${s.programPlan}` : ''}
+                      {s.programPlanReason ? `（${s.programPlanReason}）` : ''}
+                    </div>}
                     <div className="small text-muted mb-1">{t('forward.sessions.timeline')}</div>
                     <div className="small mb-2" style={{maxHeight: 160, overflowY: 'auto'}}>
                       {(s.events || []).map((e, i) => (
@@ -82,6 +90,16 @@ export default function ForwardSessions({ platform }) {
                     <div className="small font-monospace" style={{maxHeight: 200, overflowY: 'auto'}}>
                       {(s.logs || []).map((l, i) => <div key={i} className="text-nowrap">{l}</div>)}
                     </div>
+                    {(s.programArgs || (s.programLogs || []).length > 0) && <details className="mt-2">
+                      <summary className="small text-muted">{t('forward.sessions.program')}</summary>
+                      {s.programArgs && <div className="small font-monospace mt-1" style={{wordBreak: 'break-all'}}>
+                        <span className="text-muted">{t('forward.sessions.programArgs')}: </span>{s.programArgs}
+                      </div>}
+                      {(s.programLogs || []).length > 0 && <div className="small font-monospace mt-1"
+                        style={{maxHeight: 160, overflowY: 'auto'}}>
+                        {(s.programLogs || []).map((l, i) => <div key={i} className="text-nowrap">{l}</div>)}
+                      </div>}
+                    </details>}
                   </td>
                 </tr>
               )}

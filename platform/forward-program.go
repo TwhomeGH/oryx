@@ -388,6 +388,11 @@ type ProgramStatus struct {
 	Switches      int
 	Generation    int
 	SourceActive  bool
+	// The probed source geometry/audio, so a session record can state what was read at the time.
+	SourceWidth      int32
+	SourceHeight     int32
+	SourceAudioKbps  int32
+	SourceSampleRate int32
 	// The source's probed average frame rate, to compare with the output (normalize/CFR).
 	SourceRate string
 	// SourceCFR reports whether the source cadence was classified as constant, which is what
@@ -685,36 +690,40 @@ func (v *ProgramBus) queryStatus() ProgramStatus {
 	defer v.lock.Unlock()
 
 	status := ProgramStatus{
-		Source:          fmt.Sprintf("%v/%v", v.sourceApp, v.sourceStream),
-		Program:         fmt.Sprintf("%v/%v", v.programApp, v.programStream),
-		Mode:            v.mode,
-		FailoverLevel:   v.failoverLevel,
-		ProgramMetrics:  &v.metrics,
-		Failover:        v.failover,
-		PID:             v.pid,
-		Switches:        v.switches,
-		Generation:      v.generation,
-		SourceActive:    v.sourceActive,
-		SourceRate:      v.srcRate,
-		SourceCFR:       v.srcCFR,
-		SourceJitterMS:  v.srcJitterMS,
-		SourceMaxGapMS:  v.srcMaxGapMS,
-		SourceP90GapMS:  v.srcP90GapMS,
-		SourceSparse:    v.srcSparse,
-		SourceLongGaps:  v.srcLongGaps,
-		LastError:       v.lastError,
-		Plan:            v.plan,
-		PlanReason:      v.planReason,
-		AVOffsetMS:      v.avOffset,
-		AVSkewPerMin:    v.avDrift,
-		AVDriftPerMin:   v.avDrift,
-		AVSamples:       len(v.avSamples),
-		LastErrorAt:     v.lastErrorAt,
-		AttemptAt:       v.attemptAt,
-		Reconnects:      v.reconnects,
-		ReconnectReason: v.reconnectReason,
-		Logs:            append([]string(nil), v.logs...),
-		Args:            v.args,
+		Source:           fmt.Sprintf("%v/%v", v.sourceApp, v.sourceStream),
+		Program:          fmt.Sprintf("%v/%v", v.programApp, v.programStream),
+		Mode:             v.mode,
+		FailoverLevel:    v.failoverLevel,
+		ProgramMetrics:   &v.metrics,
+		Failover:         v.failover,
+		PID:              v.pid,
+		Switches:         v.switches,
+		Generation:       v.generation,
+		SourceActive:     v.sourceActive,
+		SourceRate:       v.srcRate,
+		SourceWidth:      v.srcWidth,
+		SourceHeight:     v.srcHeight,
+		SourceAudioKbps:  v.srcAudioKbps,
+		SourceSampleRate: v.srcSampleRate,
+		SourceCFR:        v.srcCFR,
+		SourceJitterMS:   v.srcJitterMS,
+		SourceMaxGapMS:   v.srcMaxGapMS,
+		SourceP90GapMS:   v.srcP90GapMS,
+		SourceSparse:     v.srcSparse,
+		SourceLongGaps:   v.srcLongGaps,
+		LastError:        v.lastError,
+		Plan:             v.plan,
+		PlanReason:       v.planReason,
+		AVOffsetMS:       v.avOffset,
+		AVSkewPerMin:     v.avDrift,
+		AVDriftPerMin:    v.avDrift,
+		AVSamples:        len(v.avSamples),
+		LastErrorAt:      v.lastErrorAt,
+		AttemptAt:        v.attemptAt,
+		Reconnects:       v.reconnects,
+		ReconnectReason:  v.reconnectReason,
+		Logs:             append([]string(nil), v.logs...),
+		Args:             v.args,
 	}
 	if status.Mode == "" {
 		status.Mode = programModeIdle
@@ -751,6 +760,10 @@ func (v *ProgramBus) Run(ctx context.Context) {
 	ctx = logger.WithContext(ctx)
 	go v.superviseAVOffset(ctx)
 	logger.Tf(ctx, "forward program bus run, %v", v.String())
+
+	// O5: optional raw source archive, independent of the timeline plan and publisher restarts.
+	stopArchive := v.startSourceArchive(ctx)
+	defer stopArchive()
 
 	for {
 		runCtx, cancel := context.WithCancel(ctx)
@@ -797,22 +810,21 @@ func (v *ProgramBus) runHold(ctx context.Context) {
 	if err := v.switchPublisher(ctx, programModeLive); err != nil {
 		logger.Wf(ctx, "forward program start relay err %+v", err)
 	}
-	// Measure the source cadence AFTER publishing, in the background: it labels the stream and
-	// drives the sparse diagnostic, but no plan decision depends on it (auto never forces CFR).
-	go func() {
-		verdict, err := v.probeSourceCadence(ctx)
-		if err != nil {
-			return
-		}
-		v.setSourceCadence(verdict)
-		// The plan itself does not change (auto never forces CFR), but its stated reason does:
-		// replace "unmeasured" with the measured answer so the console stops saying it is unknown.
-		if plan, why := v.normalizePlan(conf); plan == "copy" {
-			v.lock.Lock()
-			v.plan, v.planReason = plan, why
-			v.lock.Unlock()
-		}
-	}()
+	// Probe the source AFTER publishing, in the background, for copy/repair plans. Nothing here
+	// changes the plan (auto never forces CFR), but it labels the stream, feeds the sparse
+	// diagnostic, and records what was read (resolution / fps / audio) into the run history —
+	// without the ~20s of startup delay these probes cost when run before the first frame.
+	if forwardNormalizeMode(conf) != "cfr" {
+		go func() {
+			v.probeSourceSize(ctx)
+			v.probeSourceAudio(ctx)
+			if plan, why := v.normalizePlan(conf); plan == "copy" {
+				v.lock.Lock()
+				v.plan, v.planReason = plan, why
+				v.lock.Unlock()
+			}
+		}()
+	}
 
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()

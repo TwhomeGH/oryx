@@ -35,6 +35,28 @@ type ForwardSession struct {
 	UpdatedAt string         `json:"updatedAt,omitempty"`
 	Events    []ForwardEvent `json:"events"`
 	Logs      []string       `json:"logs"`
+	// ProgramArgs and ProgramLogs are the publisher side of the run. Without them a finished
+	// session could not answer "which command ran / why did the program die" once the process is
+	// gone (O3 of the upstream-fixes contract).
+	ProgramArgs       string              `json:"programArgs,omitempty"`
+	ProgramLogs       []string            `json:"programLogs,omitempty"`
+	ProgramPlan       string              `json:"programPlan,omitempty"`
+	ProgramPlanReason string              `json:"programPlanReason,omitempty"`
+	Source            *ForwardSourceProbe `json:"source,omitempty"`
+}
+
+// ForwardSourceProbe records what the program read from the source for this run.
+type ForwardSourceProbe struct {
+	Width      int32   `json:"width,omitempty"`
+	Height     int32   `json:"height,omitempty"`
+	Rate       string  `json:"rate,omitempty"`
+	CFR        bool    `json:"cfr"`
+	JitterMS   float64 `json:"jitterMs,omitempty"`
+	MaxGapMS   float64 `json:"maxGapMs,omitempty"`
+	P90GapMS   float64 `json:"p90GapMs,omitempty"`
+	Sparse     bool    `json:"sparse,omitempty"`
+	AudioKbps  int32   `json:"audioKbps,omitempty"`
+	SampleRate int32   `json:"sampleRate,omitempty"`
 }
 
 // forwardSessionKey returns the Redis list key holding a target's run history.
@@ -149,6 +171,14 @@ func (v *ForwardTask) buildForwardSession(startedAt time.Time) ForwardSession {
 // buildForwardSessionAt is buildForwardSession with the run's observed state, preferring the
 // snapshot for the fields that stop paths reset.
 func (v *ForwardTask) buildForwardSessionAt(startedAt time.Time, snap forwardSessionSnapshot) ForwardSession {
+	// Snapshot the program bus BEFORE taking the task lock: programBus() takes that lock, so calling
+	// it inside would deadlock the task (the same trap that hung the health-state unit test).
+	var prog *ProgramStatus
+	if bus := v.programBus(); bus != nil {
+		s := bus.queryStatus()
+		prog = &s
+	}
+
 	v.lock.Lock()
 	defer v.lock.Unlock()
 
@@ -165,6 +195,17 @@ func (v *ForwardTask) buildForwardSessionAt(startedAt time.Time, snap forwardSes
 	}
 	session.Events = append([]ForwardEvent(nil), v.events...)
 	session.Logs = append([]string(nil), v.logs...)
+	if prog != nil {
+		session.ProgramArgs = prog.Args
+		session.ProgramLogs = append([]string(nil), prog.Logs...)
+		session.ProgramPlan, session.ProgramPlanReason = prog.Plan, prog.PlanReason
+		session.Source = &ForwardSourceProbe{
+			Width: prog.SourceWidth, Height: prog.SourceHeight, Rate: prog.SourceRate,
+			CFR: prog.SourceCFR, JitterMS: prog.SourceJitterMS, MaxGapMS: prog.SourceMaxGapMS,
+			P90GapMS: prog.SourceP90GapMS, Sparse: prog.SourceSparse,
+			AudioKbps: prog.SourceAudioKbps, SampleRate: prog.SourceSampleRate,
+		}
+	}
 
 	if snap.State != "" {
 		session.FinalState = snap.State
