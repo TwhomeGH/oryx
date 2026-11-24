@@ -68,6 +68,7 @@ export default function ForwardProgress({log, metrics, events, logs, encoder, ff
     'normalize-off': t('forward.progress.noteNormalizeOff'),
     passthrough: t('forward.progress.notePassthrough'),
     'cfr-but-source-cfr': t('forward.progress.noteCfrButSourceCfr'),
+    'auto-unmeasured': t('forward.progress.noteAutoUnmeasured'),
     'cfr-forced': t('forward.progress.noteCfrForced'),
     'auto-cfr': t('forward.progress.noteAutoCfr'),
     'auto-repair': t('forward.progress.noteAutoRepair'),

@@ -102,3 +102,24 @@ func TestCadenceMeasuresRate(t *testing.T) {
 		t.Fatalf("measured rate %v, want ~60", verdict.Rate)
 	}
 }
+
+// TestShouldDeclareProgramStall pins the sparse-source rule: a stale media clock alone is not a
+// stall when SRS still reports the publisher sending bytes. Without this, a healthy 1.5s-cadence
+// source was declared stalled twice and silently switched to composite (fake frames).
+func TestShouldDeclareProgramStall(t *testing.T) {
+	cases := []struct {
+		name                                 string
+		mediaStale, bytesKnown, bytesAdvance bool
+		want                                 bool
+	}{
+		{"media advancing", false, false, false, false},
+		{"stale but bytes still growing", true, true, true, false},
+		{"stale and bytes static", true, true, false, true},
+		{"stale and bytes unknown", true, false, false, true},
+	}
+	for _, c := range cases {
+		if got := shouldDeclareProgramStall(c.mediaStale, c.bytesKnown, c.bytesAdvance); got != c.want {
+			t.Errorf("%v: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}

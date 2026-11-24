@@ -886,7 +886,8 @@
         "rejections": "平台端拒絕",
         "sourceSparseLabel": "稀疏（p90 間隔 {{p90}}ms）",
         "sourceSparseHint": "來源幀率稀疏：p90 間隔 {{p90}} 秒、超過 1 秒的空洞共 {{n}} 次。目前計畫為 copy，這些空洞會原樣傳給下游，播放端可能在空洞期間凍結或重新緩衝；要消除需在擷取端補幀，或改用最低輸出幀率（尚未提供）。",
-        "sourceSparseHintOutput": "來源幀率稀疏：輸出實測 {{fps}}fps（平均間隔 {{gap}} 秒）。目前計畫為 copy，這些空洞會原樣傳給下游，播放端可能在空洞期間凍結或重新緩衝；要消除需在擷取端補幀，或改用最低輸出幀率（尚未提供）。"
+        "sourceSparseHintOutput": "來源幀率稀疏：輸出實測 {{fps}}fps（平均間隔 {{gap}} 秒）。目前計畫為 copy，這些空洞會原樣傳給下游，播放端可能在空洞期間凍結或重新緩衝；要消除需在擷取端補幀，或改用最低輸出幀率（尚未提供）。",
+        "noteAutoUnmeasured": "auto：來源節奏未判定（沿用標頭幀率，先複製）"
       },
       "statusTitle": "转播状态",
       "statusShort": "转播",

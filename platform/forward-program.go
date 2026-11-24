@@ -8,7 +8,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
+	"net/http"
 	"os"
 	"os/exec"
 	"sort"
@@ -308,6 +310,9 @@ type ProgramBus struct {
 	// already delivers constant frame rate. Transcoding such a source (CFR->CFR) only burns GPU and
 	// can make the program timeline drift, so the program relays it with -c copy instead.
 	srcCFR bool
+	// srcCadenceOK records whether the cadence sampling produced a verdict. Headers are not a
+	// substitute: calling a sparse source "CFR" from r_frame_rate is exactly the wrong label.
+	srcCadenceOK bool
 	// Measured cadence evidence: the header rates can claim CFR for a source that visibly
 	// drops frames, so the verdict is backed by the actual frame spacing.
 	srcJitterMS   float64
@@ -1135,6 +1140,21 @@ func programOutputAdvanced(prevFrame, prevMediaUS, frame, mediaUS int64) bool {
 	return frame > prevFrame || mediaUS > prevMediaUS+50_000
 }
 
+// shouldDeclareProgramStall decides whether a publisher is really stuck. Media time alone is not
+// enough: a sparse source (a capture app that only sends frames when the picture changes) produces
+// long gaps between progress blocks while the publisher is healthy. SRS's cumulative byte counter is
+// independent evidence: if it is still growing, the publisher is alive and the sparse cadence is the
+// explanation, not a stall.
+func shouldDeclareProgramStall(mediaStale, bytesKnown, bytesAdvanced bool) bool {
+	if !mediaStale {
+		return false
+	}
+	if bytesKnown && bytesAdvanced {
+		return false
+	}
+	return true
+}
+
 // programStallTimeout is the no-output window that counts as stalled. A var so tests can shorten it.
 var programStallTimeout = 10 * time.Second
 
@@ -1425,6 +1445,9 @@ func (v *ProgramBus) runPublisherOnce(ctx context.Context, mode string) error {
 	var lastOutputAt atomic.Int64
 	lastOutputAt.Store(time.Now().UnixNano())
 	var seenFrame, seenMediaUS atomic.Int64
+	// Independent liveness evidence from SRS, see shouldDeclareProgramStall.
+	var lastBytes float64
+	sawBytes, sparseNoted := false, false
 	go func() {
 		scanner := bufio.NewScanner(progress)
 		var pending ProgramMetrics
@@ -1502,7 +1525,19 @@ func (v *ProgramBus) runPublisherOnce(ctx context.Context, mode string) error {
 					lastOutputAt.Store(time.Now().UnixNano())
 					continue
 				}
-				if time.Since(time.Unix(0, lastOutputAt.Load())) > programStallTimeout {
+				mediaStale := time.Since(time.Unix(0, lastOutputAt.Load())) > programStallTimeout
+				bytesKnown, bytesAdvanced := false, false
+				if mediaStale {
+					if bytes, ok := v.programPublishedBytes(ctx); ok {
+						bytesKnown = true
+						bytesAdvanced = !sawBytes || bytes > lastBytes
+						if !sawBytes {
+							sawBytes = true
+						}
+						lastBytes = bytes
+					}
+				}
+				if shouldDeclareProgramStall(mediaStale, bytesKnown, bytesAdvanced) {
 					fallback := v.noteStall(time.Now())
 					logger.Wf(ctx, "forward program publisher stalled %v, restarting, mode=%v fallback=%v",
 						programStallTimeout, mode, fallback)
@@ -1527,6 +1562,17 @@ func (v *ProgramBus) runPublisherOnce(ctx context.Context, mode string) error {
 					}
 					_ = cmd.Process.Kill()
 					return
+				} else if mediaStale && bytesAdvanced {
+					// The media clock looked stale but SRS shows the publisher still sending bytes:
+					// keep it alive and explain it once, instead of faking frames via composite.
+					lastOutputAt.Store(time.Now().UnixNano())
+					if !sparseNoted {
+						sparseNoted = true
+						v.lock.Lock()
+						v.addEventLocked("program-sparse", "media progress is sparse but the publisher is still sending bytes")
+						v.lock.Unlock()
+						logger.Tf(ctx, "forward program publisher is sparse but alive, mode=%v", mode)
+					}
 				}
 			}
 		}
@@ -1868,14 +1914,25 @@ func (v *ProgramBus) normalizePlan(conf forwardSlateConfig) (plan string, why st
 		}
 		return "cfr", "cfr-forced"
 	default: // auto
-		if v.sourceCFR() {
-			return "copy", "auto-cfr"
-		}
+		// Repair keeps the cadence and only rebuilds damaged timestamps, so it applies even when the
+		// cadence itself could not be measured.
 		if v.isRepairing() {
 			return "repair", "auto-repair"
 		}
+		if !v.sourceCadenceMeasured() {
+			return "copy", "auto-unmeasured"
+		}
+		if v.sourceCFR() {
+			return "copy", "auto-cfr"
+		}
 		return "copy", "auto-vfr"
 	}
+}
+
+func (v *ProgramBus) sourceCadenceMeasured() bool {
+	v.lock.Lock()
+	defer v.lock.Unlock()
+	return v.srcCadenceOK
 }
 
 func (v *ProgramBus) sourceIsActive() bool {
@@ -1978,6 +2035,46 @@ func classifyCadence(intervals []float64) cadenceVerdict {
 	return v
 }
 
+// programPublishedBytes returns the cumulative byte counter SRS reports for the program stream.
+// It is an independent liveness signal: a sparse source keeps changing characters in the media
+// clock slowly, but the publisher is still writing bytes the whole time.
+func (v *ProgramBus) programPublishedBytes(ctx context.Context) (float64, bool) {
+	host := os.Getenv("SRS_HOST")
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	url := fmt.Sprintf("http://%v:1985/api/v1/streams/", host)
+	client := &http.Client{Timeout: 3 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, false
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return 0, false
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		return 0, false
+	}
+	var parsed struct {
+		Streams []struct {
+			Name  string  `json:"name"`
+			Bytes float64 `json:"bytes"`
+		} `json:"streams"`
+	}
+	if json.Unmarshal(body, &parsed) != nil {
+		return 0, false
+	}
+	for _, s := range parsed.Streams {
+		if s.Name == v.programStream {
+			return s.Bytes, true
+		}
+	}
+	return 0, false
+}
+
 // probeSourceCadence samples the source's frame timestamps and measures their spacing.
 func (v *ProgramBus) probeSourceCadence(ctx context.Context) (cadenceVerdict, error) {
 	url := fmt.Sprintf("http://localhost:%v/%v/%v.flv", forwardProgramHTTPPort, v.sourceApp, v.sourceStream)
@@ -2028,6 +2125,7 @@ func (v *ProgramBus) probeSourceCadence(ctx context.Context) (cadenceVerdict, er
 func (v *ProgramBus) setSourceCadence(verdict cadenceVerdict) {
 	v.lock.Lock()
 	v.srcCFR = verdict.CFR
+	v.srcCadenceOK = verdict.OK
 	v.srcJitterMS = verdict.JitterMS
 	v.srcMaxGapMS = verdict.MaxGapMS
 	v.srcP90GapMS = verdict.P90GapMS
