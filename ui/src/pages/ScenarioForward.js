@@ -63,6 +63,11 @@ function ScenarioForwardImpl({ defaultActiveKey, defaultSecrets }) {
   // The accordion is controlled so the batch buttons (expand/collapse all) can drive it.
   const [activeKeys, setActiveKeys] = React.useState([defaultActiveKey]);
   const [masterEnabled, setMasterEnabled] = React.useState(true);
+  // A test target left enabled keeps publishing to a local stream and holds the program bus. The
+  // banner is the visible half of the guard; the backend also refuses to auto-start TEST targets on
+  // boot and stops them 2 minutes after their source goes offline.
+  const [testSnoozeUntil, setTestSnoozeUntil] = React.useState(
+    Number(window.localStorage.getItem('forward.testBannerSnoozeUntil') || 0));
 
   // The global forward switch (pause/resume all without changing per-target preferences).
   // Declared after handleError, which it lists as a dependency (referring to it earlier is a
@@ -286,7 +291,33 @@ function ScenarioForwardImpl({ defaultActiveKey, defaultSecrets }) {
     }).catch(handleError);
   }, [configs, t, handleError]);
 
+  const enabledTests = (forwards || []).filter((f) => f.test && f.enabled);
+  const disableAllTests = () => {
+    enabledTests.forEach((f) => {
+      axios.post('/terraform/v1/ffmpeg/forward/secret', {
+        action: 'toggle', platform: f.platform, enabled: false,
+      }, { headers: Token.loadBearerHeader() }).catch(handleError);
+    });
+  };
+  const snoozeTests = () => {
+    const until = Date.now() + 30 * 60 * 1000;
+    window.localStorage.setItem('forward.testBannerSnoozeUntil', String(until));
+    setTestSnoozeUntil(until);
+  };
+
   return (<div>
+    {enabledTests.length > 0 && Date.now() > testSnoozeUntil && (
+      <div className="alert alert-danger d-flex flex-wrap align-items-center gap-2 my-2" role="alert">
+        <span className="flex-grow-1">
+          {t('forward.testBanner', {
+            count: enabledTests.length,
+            names: enabledTests.map((f) => f.label || f.platform).join('、'),
+          })}
+        </span>
+        <Button size="sm" variant="danger" onClick={disableAllTests}>{t('forward.testBannerDisable')}</Button>
+        <Button size="sm" variant="outline-secondary" onClick={snoozeTests}>{t('forward.testBannerSnooze')}</Button>
+      </div>
+    )}
     <div className="d-flex flex-wrap gap-2 my-2">
       <Button size="sm" variant="outline-secondary" onClick={() => setActiveKeys(configs.map((c) => c.index).concat(['0', '99']))}>{t('forward.expandAll')}</Button>
       <Button size="sm" variant="outline-secondary" onClick={() => setActiveKeys([])}>{t('forward.collapseAll')}</Button>

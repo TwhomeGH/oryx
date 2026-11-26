@@ -275,6 +275,8 @@ type ProgramBus struct {
 	// failoverLevel records which level decided the mode (source/global/default) so the UI can say
 	// WHY this source is in hold or slate instead of guessing from the config.
 	failoverLevel string
+	// rateSkipNoted limits the "measured rate ignored" event to one per fast-timeline episode.
+	rateSkipNoted bool
 
 	// Measured program A/V offset samples (the last few, to compute a trend).
 	avSamples []avOffsetSample
@@ -631,6 +633,30 @@ func (v *ProgramBus) applyMeasuredRate(ctx context.Context) {
 		return
 	}
 
+	// The cadence probe measures frames per MEDIA second. When the source timeline runs fast, that
+	// number is deflated by the same factor (a 60fps source stamped 1.28x fast reads ~47fps), so
+	// adopting it would rebuild the publisher onto a wrong rate for no reason. Observed live on
+	// 2026-11-26 ("measured 50 fps (was 60), rebuilding").
+	if r := v.mediaTimelineRate(); r > 1.05 {
+		// Record once per episode: the probe runs every 30s, and 30 identical events buried the
+		// rest of the timeline during the 2026-11-26 live test.
+		v.lock.Lock()
+		report := !v.rateSkipNoted
+		v.rateSkipNoted = true
+		if report {
+			v.addEventLocked("program-rate-skipped", fmt.Sprintf(
+				"measured %v fps ignored, source timeline runs %.2fx realtime", measured, r))
+		}
+		v.lock.Unlock()
+		if report {
+			logger.Tf(ctx, "forward program measured rate %v ignored, media rate %.3f", measured, r)
+		}
+		return
+	}
+	v.lock.Lock()
+	v.rateSkipNoted = false
+	v.lock.Unlock()
+
 	v.setSourceCadence(verdict)
 
 	_, _, current := v.sourceSize()
@@ -657,6 +683,22 @@ func (v *ProgramBus) applyMeasuredRate(ctx context.Context) {
 	if err := v.switchPublisher(ctx, mode); err != nil {
 		logger.Wf(ctx, "forward program rebuild after rate change err %+v", err)
 	}
+}
+
+// mediaTimelineRate returns how much media time the publisher produces per wall second, derived from
+// its own progress output (frames/second vs frames of media). Returns 0 when not measurable.
+func (v *ProgramBus) mediaTimelineRate() float64 {
+	v.lock.Lock()
+	defer v.lock.Unlock()
+	m := v.metrics
+	if m.FPS <= 0 || m.Frame <= 0 || m.MediaSeconds <= 0 {
+		return 0
+	}
+	encoded := float64(m.Frame) / m.MediaSeconds
+	if encoded <= 0 {
+		return 0
+	}
+	return m.FPS / encoded
 }
 
 // sameRate compares two rate strings, treating rates within 1% as equal.

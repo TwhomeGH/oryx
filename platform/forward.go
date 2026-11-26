@@ -66,6 +66,11 @@ type ForwardWorker struct {
 
 	// The tasks we have started to forward streams,, key is platform in string, value is *ForwardTask.
 	tasks sync.Map
+
+	// bootTestCleaned gates the "disable TEST targets on boot" rule to the FIRST load. The same
+	// loadTasks() runs every few seconds; applying it there too disabled test targets right after a
+	// test tool enabled them.
+	bootTestCleaned bool
 }
 
 func NewForwardWorker() *ForwardWorker {
@@ -645,6 +650,7 @@ func (v *ForwardWorker) Handle(ctx context.Context, handler *http.ServeMux) erro
 					}
 
 					elem := map[string]interface{}{
+						"test":           forwardIsTestTarget(config.Label),
 						"platform":       config.Platform,
 						"enabled":        config.Enabled,
 						"custom":         config.Customed,
@@ -879,6 +885,12 @@ func (v *ForwardWorker) Start(ctx context.Context) error {
 
 	// Load all configurations from redis.
 	loadTasks := func() error {
+		// The "disable TEST targets" rule applies to exactly one pass: the first one after boot.
+		// Setting the flag here (not at the end) matters because an empty config set returns early,
+		// and a target created by a test right afterwards must not be mistaken for a boot leftover.
+		bootPass := !v.bootTestCleaned
+		v.bootTestCleaned = true
+
 		configItems, err := rdb.HGetAll(ctx, SRS_FORWARD_CONFIG).Result()
 		if err != nil && err != redis.Nil {
 			return errors.Wrapf(err, "hgetall %v", SRS_FORWARD_CONFIG)
@@ -891,6 +903,16 @@ func (v *ForwardWorker) Start(ctx context.Context) error {
 			var config ForwardConfigure
 			if err = json.Unmarshal([]byte(configItem), &config); err != nil {
 				return errors.Wrapf(err, "unmarshal %v %v", platform, configItem)
+			}
+
+			// A forgotten TEST target must not come back by itself after a restart: re-enabling it is
+			// the test tool's job, so the boot path clears the flag and records why.
+			if bootPass && forwardIsTestTarget(config.Label) && config.Enabled {
+				config.Enabled = false
+				if b, err := json.Marshal(&config); err == nil {
+					_ = rdb.HSet(ctx, SRS_FORWARD_CONFIG, config.Platform, string(b)).Err()
+				}
+				logger.Tf(ctx, "forward test target %v disabled on boot (tests must re-enable explicitly)", config.Platform)
 			}
 
 			var task *ForwardTask
@@ -1111,6 +1133,10 @@ type ForwardTask struct {
 	sourceMode    string
 	// failoverLevel records which level decided this source's failover mode.
 	failoverLevel string
+	// timelineFastSince/timelineFastNotified track a sustained fast source timeline. A single
+	// sample is noise (rate needs 120s to be meaningful); only a sustained one is reported, once.
+	timelineFastSince    time.Time
+	timelineFastNotified bool
 	// rejections counts platform-side failures by class (auth/handshake/dns/...), so the operator
 	// can tell "the platform refused our key" from "the network is flaky" without reading stderr.
 	rejections map[string]*ForwardRejection
@@ -1509,6 +1535,7 @@ func (v *ForwardTask) superviseForwardHistory(ctx context.Context) {
 		if m == nil {
 			continue
 		}
+		v.noteTimelineHealth(ctx, m)
 
 		// "t" is the wall clock (the chart's x axis is a time of day); the media position gets its
 		// own field so a 00:00:02.27 value can never be mistaken for a timestamp.
@@ -1638,6 +1665,58 @@ func (v *ForwardTask) stoppedNoOutput() float64 {
 		return 0
 	}
 	return sec
+}
+
+// timelineRateVerdict classifies a measured timeline rate. One second of ffmpeg media time is the
+// granularity, so a small deviation is measurement noise; 5% sustained is a real clock difference.
+func timelineRateVerdict(rate float64) string {
+	switch {
+	case rate <= 0:
+		return ""
+	case rate > 1.05:
+		return "fast"
+	case rate < 0.95:
+		return "slow"
+	}
+	return "ok"
+}
+
+// noteTimelineHealth reports a source timeline that runs materially faster than the wall clock.
+// This is not a forwarding fault: a `-c copy` relay faithfully forwards the source timestamps, but
+// a destination platform plays at wall-clock speed, so the backlog grows without bound. Observed
+// live at 1.28x on 2026-11-26 (frames arrived at 58fps while timestamps advanced ~45fps per second).
+func (v *ForwardTask) noteTimelineHealth(ctx context.Context, m *ForwardMetrics) {
+	if m == nil {
+		return
+	}
+	verdict := timelineRateVerdict(m.TimelineRate)
+	if verdict == "" {
+		return // rate not measurable yet (needs 120s of samples)
+	}
+
+	v.lock.Lock()
+	if verdict != "fast" {
+		v.timelineFastSince, v.timelineFastNotified = time.Time{}, false
+		v.lock.Unlock()
+		return
+	}
+	if v.timelineFastSince.IsZero() {
+		v.timelineFastSince = time.Now()
+	}
+	since := v.timelineFastSince
+	notify := !v.timelineFastNotified && time.Since(since) >= 90*time.Second
+	if notify {
+		v.timelineFastNotified = true
+		v.addEventLocked("source-timeline-fast", fmt.Sprintf("rate %.3f, drift %.0fs, ahead for %v",
+			m.TimelineRate, m.MediaClockDrift, time.Since(since).Round(time.Second)))
+	}
+	v.lock.Unlock()
+
+	if notify {
+		v.raiseAlert("source-timeline-fast", "warning", alertMessage(
+			"來源時間軸比實際時間快 %.0f%%（速率 %.3f），下游緩衝會持續增加；請檢查推流端的時間戳",
+			(m.TimelineRate-1)*100, m.TimelineRate))
+	}
 }
 
 // queryMetrics builds the local output-progress metrics. It must be called with v.lock held.
@@ -2126,11 +2205,12 @@ func (v *ForwardTask) Run(ctx context.Context) error {
 
 		// Optional policy: stop the forward when the source has been offline long enough, so a
 		// permanently-ended live does not keep the slate (and the forward) alive forever.
-		if off, mins := forwardSlateOfflineStop(ctx); off {
-			if bus := v.programBus(); bus != nil && bus.sourceInactiveFor() >= time.Duration(mins)*time.Minute {
-				logger.Tf(ctx, "forward platform=%v source offline over %vmin, stop", v.Platform, mins)
-				v.addEvent("offline-stop", fmt.Sprintf("source offline over %vmin", mins))
-				v.raiseAlert("offline-stop", "warning", alertMessage("來源離線超過 %v 分鐘，已停止此目標", mins))
+		off, mins := forwardSlateOfflineStop(ctx)
+		if enabled, limit := forwardOfflineStopPolicy(off, mins, forwardIsTestTarget(v.configSnapshot().Label)); enabled {
+			if bus := v.programBus(); bus != nil && bus.sourceInactiveFor() >= limit {
+				logger.Tf(ctx, "forward platform=%v source offline over %v, stop", v.Platform, limit)
+				v.addEvent("offline-stop", fmt.Sprintf("source offline over %v", limit))
+				v.raiseAlert("offline-stop", "warning", alertMessage("來源離線超過 %v，已停止此目標", limit))
 				v.releaseProgram()
 				v.markWaitingInput()
 				return nil
@@ -2583,7 +2663,8 @@ func (v *ForwardTask) doForward(ctx context.Context) error {
 
 	// Stop the forward when the source has been offline long enough, if configured. The run loop
 	// only re-checks between FFmpeg runs, so a running fanout must be cancelled explicitly.
-	if off, mins := forwardSlateOfflineStop(ctx); off {
+	offPolicy, minsPolicy := forwardSlateOfflineStop(ctx)
+	if enabled, limit := forwardOfflineStopPolicy(offPolicy, minsPolicy, forwardIsTestTarget(v.configSnapshot().Label)); enabled {
 		if bus := v.programBus(); bus != nil {
 			go func() {
 				ticker := time.NewTicker(10 * time.Second)
@@ -2593,8 +2674,8 @@ func (v *ForwardTask) doForward(ctx context.Context) error {
 					case <-ctx.Done():
 						return
 					case <-ticker.C:
-						if bus.sourceInactiveFor() >= time.Duration(mins)*time.Minute {
-							logger.Tf(ctx, "forward platform=%v source offline over %vmin, cancel", v.Platform, mins)
+						if bus.sourceInactiveFor() >= limit {
+							logger.Tf(ctx, "forward platform=%v source offline over %v, cancel", v.Platform, limit)
 							cancel()
 							return
 						}

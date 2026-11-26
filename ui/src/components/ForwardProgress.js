@@ -162,6 +162,13 @@ export default function ForwardProgress({log, metrics, events, logs, encoder, ff
         {programMetrics.bitrateKbps ? ` · ${Math.round(programMetrics.bitrateKbps)} kbps` : ''}
         {programMetrics.startupMs ? ` · ${t('forward.progress.programStartup')}: ${(programMetrics.startupMs / 1000).toFixed(1)}s` : ''}
       </div>}
+      {metrics.timelineRate > 1.05 && <div className="small text-warning">
+        {t('forward.progress.timelineFast', {
+          rate: metrics.timelineRate.toFixed(2),
+          pct: Math.round((metrics.timelineRate - 1) * 100),
+          drift: Math.round(metrics.mediaClockDriftSec || 0),
+        })}
+      </div>}
       {metrics.relayReconnects > 0 && <div>{t('forward.progress.reconnects')}: {metrics.relayReconnects}</div>}
       {encoder && <div>{t('forward.progress.encoder')}: {encoder}{encHardware ? ` ${t('forward.progress.gpu')}` : ''}</div>}
       {(programPlan || programSourceRate) && <div>

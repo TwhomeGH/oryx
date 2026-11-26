@@ -170,7 +170,8 @@
         "sourceSparseLabel": "sparse (p90 gap {{p90}}ms)",
         "sourceSparseHint": "Sparse source cadence: p90 gap {{p90}}s, with {{n}} gap(s) over 1 second. The current plan is copy, so these holes reach the destination as-is; players may freeze or rebuffer during them. Fixing it needs frame duplication on the capture side, or a minimum output frame rate (not available yet).",
         "sourceSparseHintOutput": "Sparse source cadence: the publisher produced {{fps}}fps (average gap {{gap}}s). The current plan is copy, so these holes reach the destination as-is; players may freeze or rebuffer during them. Fixing it needs frame duplication on the capture side, or a minimum output frame rate (not available yet).",
-        "noteAutoUnmeasured": "auto: source cadence not measured (header rates used, copy first)"
+        "noteAutoUnmeasured": "auto: source cadence not measured (header rates used, copy first)",
+        "timelineFast": "Source timeline runs {{pct}}% faster than realtime ({{rate}}x, {{drift}}s ahead): copy forwards it as-is, so the destination backlog keeps growing — check the publisher's timestamps"
       },
       "statusTitle": "Forward status",
       "statusShort": "Forward",
@@ -248,7 +249,10 @@
         "rejected": "rejected"
       },
       "autoSourceNone": "no active source yet; it will bind automatically once you publish",
-      "failoverMoved": "Failover is decided per source, currently: {{mode}}. Change it in Settings → Streaming engine → Forward fallback."
+      "failoverMoved": "Failover is decided per source, currently: {{mode}}. Change it in Settings → Streaming engine → Forward fallback.",
+      "testBanner": "{{count}} test target(s) are still enabled: {{names}}. Disable them when the test ends, otherwise they keep publishing and pollute diagnostics (they auto-stop 2 minutes after the source goes offline).",
+      "testBannerDisable": "Disable all test targets",
+      "testBannerSnooze": "Ignore for 30 minutes"
     },
     "camera": {
       "s3": "There is no stream. Please start the live event and wait for about 30 seconds, the list will update automatically.",

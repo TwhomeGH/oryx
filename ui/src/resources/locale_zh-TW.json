@@ -889,7 +889,8 @@
         "sourceSparseLabel": "稀疏（p90 間隔 {{p90}}ms）",
         "sourceSparseHint": "來源幀率稀疏：p90 間隔 {{p90}} 秒、超過 1 秒的空洞共 {{n}} 次。目前計畫為 copy，這些空洞會原樣傳給下游，播放端可能在空洞期間凍結或重新緩衝；要消除需在擷取端補幀，或改用最低輸出幀率（尚未提供）。",
         "sourceSparseHintOutput": "來源幀率稀疏：輸出實測 {{fps}}fps（平均間隔 {{gap}} 秒）。目前計畫為 copy，這些空洞會原樣傳給下游，播放端可能在空洞期間凍結或重新緩衝；要消除需在擷取端補幀，或改用最低輸出幀率（尚未提供）。",
-        "noteAutoUnmeasured": "auto：來源節奏未判定（沿用標頭幀率，先複製）"
+        "noteAutoUnmeasured": "auto：來源節奏未判定（沿用標頭幀率，先複製）",
+        "timelineFast": "來源時間軸比實際時間快 {{pct}}%（速率 {{rate}}×，累積 {{drift}} 秒）：copy 會原樣送出，下游緩衝會持續增加，請檢查推流端時間戳"
       },
       "statusTitle": "轉播狀態",
       "statusShort": "轉播",
@@ -967,7 +968,10 @@
         "rejected": "平臺拒絕"
       },
       "autoSourceNone": "目前沒有可用的活躍來源，推流後會自動繫結",
-      "failoverMoved": "備援方式由來源決定，目前：{{mode}}。請至「設定 → 串流引擎 → 轉播備援」調整。"
+      "failoverMoved": "備援方式由來源決定，目前：{{mode}}。請至「設定 → 串流引擎 → 轉播備援」調整。",
+      "testBanner": "有 {{count}} 個測試目標仍啟用：{{names}}。測試結束請停用，否則會持續推流並影響診斷（來源離線 2 分鐘後會自動停用）。",
+      "testBannerDisable": "全部停用測試目標",
+      "testBannerSnooze": "忽略 30 分鐘"
     },
     "vle": {
       "tip": "將檔案轉直播流",
