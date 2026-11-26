@@ -22,6 +22,16 @@ type forwardSlateConfig struct {
 	// SourceArchive keeps a raw (-c copy) copy of the source before any normalize, so a timeline
 	// problem can be reproduced later. Off by default: it costs disk (an hour of 6Mbps ≈ 2.7GB).
 	SourceArchive bool `json:"sourceArchive"`
+	// TimelineRescaleMode rewrites the SOURCE timestamps when the measured timeline runs materially
+	// faster or slower than realtime (observed 1.29x on 2026-11-26: frames arrived at 58fps while
+	// timestamps advanced 45fps of media per second, so every downstream buffered forever).
+	//   off    - detect and alert only (default before this feature existed)
+	//   auto   - rescale after a sustained (90s) deviation, re-measure, and clear when normal again
+	//   manual - always apply TimelineRescaleRate (the source's real multiple, e.g. 1.29)
+	// Only timestamps change (-itsscale + -c copy): the picture is never re-encoded.
+	TimelineRescaleMode string `json:"timelineRescaleMode"`
+	// TimelineRescaleRate is the manual source multiple (>1 means the source timeline runs fast).
+	TimelineRescaleRate float64 `json:"timelineRescaleRate"`
 	// Failover is the DEFAULT failover mode for every source (hold|slate). A per-source override
 	// lives in SRS_FORWARD_SOURCE_CONF, because the program bus - and therefore the hold/composite
 	// topology - belongs to a source, not to an individual downstream target.

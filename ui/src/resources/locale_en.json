@@ -171,7 +171,12 @@
         "sourceSparseHint": "Sparse source cadence: p90 gap {{p90}}s, with {{n}} gap(s) over 1 second. The current plan is copy, so these holes reach the destination as-is; players may freeze or rebuffer during them. Fixing it needs frame duplication on the capture side, or a minimum output frame rate (not available yet).",
         "sourceSparseHintOutput": "Sparse source cadence: the publisher produced {{fps}}fps (average gap {{gap}}s). The current plan is copy, so these holes reach the destination as-is; players may freeze or rebuffer during them. Fixing it needs frame duplication on the capture side, or a minimum output frame rate (not available yet).",
         "noteAutoUnmeasured": "auto: source cadence not measured (header rates used, copy first)",
-        "timelineFast": "Source timeline runs {{pct}}% faster than realtime ({{rate}}x, {{drift}}s ahead): copy forwards it as-is, so the destination backlog keeps growing — check the publisher's timestamps"
+        "timelineFast": "Source timeline runs {{pct}}% faster than realtime ({{rate}}x, {{drift}}s ahead): copy forwards it as-is, so the destination backlog keeps growing — check the publisher's timestamps",
+        "rescale": "Timeline rescale",
+        "rescaleActive": "active: source {{source}}x -> timestamps x{{factor}}",
+        "rescaleMonitoring": "monitoring: source {{source}}x (normal)",
+        "rescaleWaiting": "monitoring (needs 2 minutes of samples)",
+        "rescaleOff": "off (alert only)"
       },
       "statusTitle": "Forward status",
       "statusShort": "Forward",
@@ -911,7 +916,13 @@
       "failoverSlate": "Composite fallback screen (clock + text)",
       "failoverEffect": "Direct relay: a short stall freezes the last frame; past the SRS publish timeout (~15s) the program disappears, downstream drops and reconnects automatically — but a source republish does not drop every downstream at once. Composite: keeps producing a fallback screen during an outage, at the cost of re-encoding at a fixed rate (VFR becomes CFR).",
       "sourceArchive": "Keep the raw source (before normalize)",
-      "sourceArchiveHint": "Saves a -c copy of the source so a timeline problem can be reproduced later. Off by default: about 2.7GB/hour at 6Mbps, keeps the newest 2 runs, skipped when free space is below 5GB."
+      "sourceArchiveHint": "Saves a -c copy of the source so a timeline problem can be reproduced later. Off by default: about 2.7GB/hour at 6Mbps, keeps the newest 2 runs, skipped when free space is below 5GB.",
+      "rescaleTitle": "Source timeline rescaling",
+      "rescaleAuto": "Auto (recommended)",
+      "rescaleOff": "Off (alert only)",
+      "rescaleManual": "Manual factor",
+      "rescaleHint": "Timestamps only, never a re-encode: when the source timeline runs more than 5% fast or slow for 90 seconds, timestamps are scaled back to 1.0x (audio and video by the same factor, so A/V is preserved). Off means alert but do not touch the stream.",
+      "rescaleManualHint": "Real source multiple, e.g. 1.29 means the timeline advances 1.29s per wall second"
     },
     "coms": {
       "srs4": "SRS(Stable)",

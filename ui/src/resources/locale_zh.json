@@ -253,7 +253,13 @@
       "failoverSlate": "合成備援畫面（時鐘＋說明文字）",
       "failoverEffect": "直接轉發：來源短暫卡頓時下游凍結最後一格；超過 SRS 發佈逾時（約 15 秒）則節目源消失、下游中斷並自動重連，但來源重推不會讓所有下游一起掉線。合成：來源中斷時持續輸出備援畫面，代價是固定幀率重新編碼（VFR 節奏會變成 CFR）。",
       "sourceArchive": "保留原始來源（normalize 前的原始位元流）",
-      "sourceArchiveHint": "以 -c copy 另存一份來源，供事後重現時間軸問題。預設關閉：6Mbps 約 2.7GB/小時，只保留最近 2 場，剩餘空間低於 5GB 時自動跳過。"
+      "sourceArchiveHint": "以 -c copy 另存一份來源，供事後重現時間軸問題。預設關閉：6Mbps 約 2.7GB/小時，只保留最近 2 場，剩餘空間低於 5GB 時自動跳過。",
+      "rescaleTitle": "來源時間軸重縮放",
+      "rescaleAuto": "自動（建議）",
+      "rescaleOff": "關閉（只告警）",
+      "rescaleManual": "手動指定倍率",
+      "rescaleHint": "只改時間戳、不重新編碼：當來源時間軸比實際時間快或慢超過 5% 且持續 90 秒，自動把時間戳縮放回 1.0 倍（音視訊一起縮放，A/V 關係不變）。關閉則只告警不動流。",
+      "rescaleManualHint": "來源實際倍率，例如 1.29 代表時間戳每其實秒前進 1.29 秒"
     },
     "coms": {
       "srs4": "SRS(稳定版)",
@@ -890,7 +896,12 @@
         "sourceSparseHint": "來源幀率稀疏：p90 間隔 {{p90}} 秒、超過 1 秒的空洞共 {{n}} 次。目前計畫為 copy，這些空洞會原樣傳給下游，播放端可能在空洞期間凍結或重新緩衝；要消除需在擷取端補幀，或改用最低輸出幀率（尚未提供）。",
         "sourceSparseHintOutput": "來源幀率稀疏：輸出實測 {{fps}}fps（平均間隔 {{gap}} 秒）。目前計畫為 copy，這些空洞會原樣傳給下游，播放端可能在空洞期間凍結或重新緩衝；要消除需在擷取端補幀，或改用最低輸出幀率（尚未提供）。",
         "noteAutoUnmeasured": "auto：來源節奏未判定（沿用標頭幀率，先複製）",
-        "timelineFast": "來源時間軸比實際時間快 {{pct}}%（速率 {{rate}}×，累積 {{drift}} 秒）：copy 會原樣送出，下游緩衝會持續增加，請檢查推流端時間戳"
+        "timelineFast": "來源時間軸比實際時間快 {{pct}}%（速率 {{rate}}×，累積 {{drift}} 秒）：copy 會原樣送出，下游緩衝會持續增加，請檢查推流端時間戳",
+        "rescale": "時間軸重縮放",
+        "rescaleActive": "生效中：來源 {{source}}× → 時間戳 ×{{factor}}",
+        "rescaleMonitoring": "監測中：來源 {{source}}×（正常範圍）",
+        "rescaleWaiting": "監測中（需要 2 分鐘取樣）",
+        "rescaleOff": "關閉（僅告警）"
       },
       "statusTitle": "转播状态",
       "statusShort": "转播",

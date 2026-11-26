@@ -277,6 +277,15 @@ type ProgramBus struct {
 	failoverLevel string
 	// rateSkipNoted limits the "measured rate ignored" event to one per fast-timeline episode.
 	rateSkipNoted bool
+	// Timeline rescaling state. rescaleFactor is the timestamp factor currently applied (0 = none),
+	// rescaleSourceRate is the measured source multiple (undone from our own output), and
+	// rescaleCandidateSince tracks how long a deviation has persisted before auto mode acts.
+	rescaleFactor         float64
+	rescaleSourceRate     float64
+	rescaleMode           string
+	rescaleSince          time.Time
+	rescaleCandidateSince time.Time
+	rescaleMeasuredEMA    float64
 
 	// Measured program A/V offset samples (the last few, to compute a trend).
 	avSamples []avOffsetSample
@@ -419,6 +428,12 @@ type ProgramStatus struct {
 	AVSamples     int
 	AVUpdatedAt   string
 	LastError     string
+	// Timeline rescaling: the source can run at a different speed than the wall clock, so the
+	// timestamps are rewritten (never the picture). Factor is what is applied right now.
+	RescaleMode       string
+	RescaleFactor     float64
+	RescaleSourceRate float64
+	RescaleSince      string
 	// Plan is the resolved timeline plan (copy/repair/cfr) and PlanReason why it was chosen.
 	Plan       string
 	PlanReason string
@@ -620,6 +635,116 @@ func (v *ProgramBus) addEventLocked(name, detail string) {
 	}
 }
 
+// rescaleFactorSnapshot returns the timestamp factor currently applied (0 = none).
+func (v *ProgramBus) rescaleFactorSnapshot() float64 {
+	v.lock.Lock()
+	defer v.lock.Unlock()
+	return v.rescaleFactor
+}
+
+// applyTimelineRescale decides whether the source timestamps should be rewritten. The measurement is
+// taken from the publisher's own progress (frames/second vs media seconds) and then divided by the
+// applied factor, because after rescaling the output reads 1.00x and the source would look healthy.
+func (v *ProgramBus) applyTimelineRescale(ctx context.Context) {
+	conf := forwardSlateConfigLoad(ctx)
+	mode := conf.TimelineRescaleMode
+	if mode == "" {
+		mode = "auto"
+	}
+
+	v.lock.Lock()
+	applied := v.rescaleFactor
+	fps, frame, media := v.metrics.FPS, v.metrics.Frame, v.metrics.MediaSeconds
+	v.lock.Unlock()
+
+	outRate := 0.0
+	if fps > 0 && frame > 0 && media > 0 {
+		outRate = fps / (float64(frame) / media)
+	}
+	sourceRate := 0.0
+	if outRate > 0 {
+		if applied > 0 {
+			sourceRate = outRate / applied
+		} else {
+			sourceRate = outRate
+		}
+	}
+	// Smooth it: the raw ratio moves with encoder pacing, and acting on every wobble would
+	// republish (a downstream gap) for nothing. 70/30 keeps a real change visible within a minute.
+	if sourceRate > 0 {
+		v.lock.Lock()
+		if v.rescaleMeasuredEMA <= 0 {
+			v.rescaleMeasuredEMA = sourceRate
+		} else {
+			v.rescaleMeasuredEMA = 0.7*v.rescaleMeasuredEMA + 0.3*sourceRate
+		}
+		sourceRate = v.rescaleMeasuredEMA
+		v.lock.Unlock()
+	}
+
+	// Auto needs a sustained deviation: one 30s sample is noise, and acting on it would republish
+	// (a short downstream gap) for nothing.
+	v.lock.Lock()
+	if mode == "" || mode == "auto" {
+		if sourceRate > 0 && timelineRescaleDeviation(sourceRate) > timelineRescaleTolerance {
+			if v.rescaleCandidateSince.IsZero() {
+				v.rescaleCandidateSince = time.Now()
+			}
+		} else {
+			v.rescaleCandidateSince = time.Time{}
+		}
+	} else {
+		v.rescaleCandidateSince = time.Time{}
+	}
+	sustained := !v.rescaleCandidateSince.IsZero() &&
+		time.Since(v.rescaleCandidateSince) >= time.Duration(timelineRescaleSustained)*time.Millisecond
+	v.rescaleMode = mode
+	v.rescaleSourceRate = sourceRate
+	v.lock.Unlock()
+
+	measured := sourceRate
+	if (mode == "" || mode == "auto") && !sustained {
+		measured = 0 // not confirmed yet: keep the current state, do not act
+	}
+	target := timelineRescaleTarget(mode, measured, conf.TimelineRescaleRate)
+	if !timelineRescaleChanged(applied, target) {
+		return
+	}
+
+	v.lock.Lock()
+	v.rescaleFactor = target
+	if target > 0 {
+		v.rescaleSince = time.Now()
+	} else {
+		v.rescaleSince = time.Time{}
+	}
+	if target > 0 {
+		v.addEventLocked("timeline-rescale", fmt.Sprintf(
+			"source timeline %.2fx realtime, scaling timestamps by %.3fx (%v)", sourceRate, target, modeLabel(mode)))
+	} else {
+		v.addEventLocked("timeline-rescale", fmt.Sprintf(
+			"source timeline back to normal (%.2fx), timestamps unscaled", sourceRate))
+	}
+	v.lock.Unlock()
+	logger.Tf(ctx, "forward program timeline rescale applied=%.4f source=%.3f mode=%v", target, sourceRate, mode)
+
+	current := v.currentMode()
+	if current == "" || current == programModeIdle {
+		return // next switchPublisher picks the factor up
+	}
+	if err := v.switchPublisher(ctx, current); err != nil {
+		logger.Wf(ctx, "forward program rebuild after rescale err %+v", err)
+	}
+}
+
+// modeLabel keeps the event text readable without translating the stored value.
+func modeLabel(mode string) string {
+	if mode == "" {
+		return "auto"
+	}
+	return mode
+}
+
 // applyMeasuredRate adopts the measured frame rate when it differs from what the publisher was
 // built with. A rebuild is cheap compared with encoding at the wrong rate for hours, and the event
 // timeline records why it happened.
@@ -732,40 +857,49 @@ func (v *ProgramBus) queryStatus() ProgramStatus {
 	defer v.lock.Unlock()
 
 	status := ProgramStatus{
-		Source:           fmt.Sprintf("%v/%v", v.sourceApp, v.sourceStream),
-		Program:          fmt.Sprintf("%v/%v", v.programApp, v.programStream),
-		Mode:             v.mode,
-		FailoverLevel:    v.failoverLevel,
-		ProgramMetrics:   &v.metrics,
-		Failover:         v.failover,
-		PID:              v.pid,
-		Switches:         v.switches,
-		Generation:       v.generation,
-		SourceActive:     v.sourceActive,
-		SourceRate:       v.srcRate,
-		SourceWidth:      v.srcWidth,
-		SourceHeight:     v.srcHeight,
-		SourceAudioKbps:  v.srcAudioKbps,
-		SourceSampleRate: v.srcSampleRate,
-		SourceCFR:        v.srcCFR,
-		SourceJitterMS:   v.srcJitterMS,
-		SourceMaxGapMS:   v.srcMaxGapMS,
-		SourceP90GapMS:   v.srcP90GapMS,
-		SourceSparse:     v.srcSparse,
-		SourceLongGaps:   v.srcLongGaps,
-		LastError:        v.lastError,
-		Plan:             v.plan,
-		PlanReason:       v.planReason,
-		AVOffsetMS:       v.avOffset,
-		AVSkewPerMin:     v.avDrift,
-		AVDriftPerMin:    v.avDrift,
-		AVSamples:        len(v.avSamples),
-		LastErrorAt:      v.lastErrorAt,
-		AttemptAt:        v.attemptAt,
-		Reconnects:       v.reconnects,
-		ReconnectReason:  v.reconnectReason,
-		Logs:             append([]string(nil), v.logs...),
-		Args:             v.args,
+		Source:            fmt.Sprintf("%v/%v", v.sourceApp, v.sourceStream),
+		Program:           fmt.Sprintf("%v/%v", v.programApp, v.programStream),
+		Mode:              v.mode,
+		FailoverLevel:     v.failoverLevel,
+		ProgramMetrics:    &v.metrics,
+		Failover:          v.failover,
+		PID:               v.pid,
+		Switches:          v.switches,
+		Generation:        v.generation,
+		SourceActive:      v.sourceActive,
+		SourceRate:        v.srcRate,
+		SourceWidth:       v.srcWidth,
+		SourceHeight:      v.srcHeight,
+		SourceAudioKbps:   v.srcAudioKbps,
+		SourceSampleRate:  v.srcSampleRate,
+		SourceCFR:         v.srcCFR,
+		SourceJitterMS:    v.srcJitterMS,
+		SourceMaxGapMS:    v.srcMaxGapMS,
+		SourceP90GapMS:    v.srcP90GapMS,
+		SourceSparse:      v.srcSparse,
+		SourceLongGaps:    v.srcLongGaps,
+		LastError:         v.lastError,
+		Plan:              v.plan,
+		PlanReason:        v.planReason,
+		RescaleMode:       v.rescaleMode,
+		RescaleFactor:     v.rescaleFactor,
+		RescaleSourceRate: v.rescaleSourceRate,
+		RescaleSince: func() string {
+			if v.rescaleSince.IsZero() {
+				return ""
+			}
+			return v.rescaleSince.Format(time.RFC3339)
+		}(),
+		AVOffsetMS:      v.avOffset,
+		AVSkewPerMin:    v.avDrift,
+		AVDriftPerMin:   v.avDrift,
+		AVSamples:       len(v.avSamples),
+		LastErrorAt:     v.lastErrorAt,
+		AttemptAt:       v.attemptAt,
+		Reconnects:      v.reconnects,
+		ReconnectReason: v.reconnectReason,
+		Logs:            append([]string(nil), v.logs...),
+		Args:            v.args,
 	}
 	if status.Mode == "" {
 		status.Mode = programModeIdle
@@ -895,6 +1029,7 @@ func (v *ProgramBus) runHold(ctx context.Context) {
 		if time.Since(lastRateProbe) > 30*time.Second {
 			lastRateProbe = time.Now()
 			v.applyMeasuredRate(ctx)
+			v.applyTimelineRescale(ctx)
 		}
 
 		// On the fallback base, a successful cadence probe is the only proof that the source is
@@ -949,9 +1084,15 @@ func (v *ProgramBus) runComposite(ctx context.Context) {
 	defer ticker.Stop()
 
 	wasActive := true
+	lastRescaleProbe := time.Now()
 	for {
 		active := v.isSourceActive(ctx)
 		v.setSourceActive(active)
+
+		if time.Since(lastRescaleProbe) > 30*time.Second {
+			lastRescaleProbe = time.Now()
+			v.applyTimelineRescale(ctx)
+		}
 
 		if active && !wasActive {
 			logger.Tf(ctx, "forward program source recovered, restart composite")
@@ -1354,8 +1495,11 @@ func (v *ProgramBus) runPublisherOnce(ctx context.Context, mode string) error {
 			// probing for ~20s before its first output frame (measured 20.9s vs 1.6s on a 30fps
 			// source), so viewers waited that long for any picture.
 			"-analyzeduration", "2000000", "-probesize", "500000",
-			"-i", srcURL,
 		)
+		if k := v.rescaleFactorSnapshot(); k > 0 {
+			args = append(args, "-itsscale", fmt.Sprintf("%.6f", k))
+		}
+		args = append(args, "-i", srcURL)
 		// With the global normalize option on, the program is transcoded ONCE here so every
 		// downstream target can -c copy the identical stream. Otherwise it is a zero-transcode
 		// relay. (Experiment C2 showed the republish, not the codec change, is the handoff root
@@ -1429,6 +1573,11 @@ func (v *ProgramBus) runPublisherOnce(ctx context.Context, mode string) error {
 			// composite stops emitting frames and SRS drops the publisher.
 			"-rw_timeout", "5000000",
 			"-analyzeduration", "2000000", "-probesize", "500000",
+		)
+		if k := v.rescaleFactorSnapshot(); k > 0 {
+			args = append(args, "-itsscale", fmt.Sprintf("%.6f", k))
+		}
+		args = append(args,
 			"-i", srcURL,
 			"-filter_complex", filter,
 			"-map", "[v]", "-map", "[a]",

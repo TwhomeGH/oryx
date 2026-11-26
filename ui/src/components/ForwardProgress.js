@@ -45,7 +45,7 @@ function Sparkline({data}) {
  *   log, the metrics object, and the diagnostics timeline / recent logs of the target.
  * @returns {React.ReactElement} Local progress summary and raw diagnostics.
  */
-export default function ForwardProgress({log, metrics, events, logs, encoder, ffmpegArgs, programSourceRate, programSourceCFR, programSourceJitterMS, programSourceMaxGapMS, programSourceSparse, programSourceP90GapMS, programSourceLongGaps, programSourceSparseFrom, programPlan, programPlanReason, programLastError, programLogs, programArgs, programMetrics, programAVOffsetMS, programAVSkewPerMin, programAVSamples, rejections}) {
+export default function ForwardProgress({log, metrics, events, logs, encoder, ffmpegArgs, programSourceRate, programSourceCFR, programSourceJitterMS, programSourceMaxGapMS, programSourceSparse, programSourceP90GapMS, programSourceLongGaps, programSourceSparseFrom, programPlan, programPlanReason, programLastError, programLogs, programArgs, programMetrics, programAVOffsetMS, programAVSkewPerMin, programAVSamples, rejections, programRescaleMode, programRescaleFactor, programRescaleSourceRate}) {
   const {t} = useTranslation();
 
   // The program timeline plan is a code (copy/repair/cfr/composite) with a reason code; translate
@@ -161,6 +161,20 @@ export default function ForwardProgress({log, metrics, events, logs, encoder, ff
         {programMetrics.speed ? ` · speed ${programMetrics.speed.toFixed(2)}x` : ''}
         {programMetrics.bitrateKbps ? ` · ${Math.round(programMetrics.bitrateKbps)} kbps` : ''}
         {programMetrics.startupMs ? ` · ${t('forward.progress.programStartup')}: ${(programMetrics.startupMs / 1000).toFixed(1)}s` : ''}
+      </div>}
+      {typeof programRescaleMode === 'string' && <div className="small">
+        {t('forward.progress.rescale')}: {
+          programRescaleMode === 'off'
+            ? t('forward.progress.rescaleOff')
+            : programRescaleFactor > 0
+              ? t('forward.progress.rescaleActive', {
+                factor: Number(programRescaleFactor).toFixed(3),
+                source: Number(programRescaleSourceRate || 0).toFixed(2),
+              })
+              : programRescaleSourceRate > 0
+                ? t('forward.progress.rescaleMonitoring', { source: Number(programRescaleSourceRate).toFixed(2) })
+                : t('forward.progress.rescaleWaiting')
+        }
       </div>}
       {metrics.timelineRate > 1.05 && <div className="small text-warning">
         {t('forward.progress.timelineFast', {

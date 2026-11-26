@@ -755,6 +755,14 @@ func (v *ForwardWorker) Handle(ctx context.Context, handler *http.ServeMux) erro
 					if status.ProgramSourceRate != "" {
 						elem["programSourceRate"] = status.ProgramSourceRate
 					}
+					// Always sent, even when inactive, so the page can say "monitoring" instead of
+					// hiding the mechanism: the operator asked to see whether it is working now.
+					elem["programRescaleMode"] = status.ProgramRescaleMode
+					elem["programRescaleFactor"] = status.ProgramRescaleFactor
+					elem["programRescaleSourceRate"] = status.ProgramRescaleSourceRate
+					if status.ProgramRescaleSince != "" {
+						elem["programRescaleSince"] = status.ProgramRescaleSince
+					}
 					if len(status.Rejections) > 0 {
 						elem["rejections"] = status.Rejections
 					}
@@ -1182,12 +1190,17 @@ type ForwardTaskStatus struct {
 	ProgramFailover     string
 	ProgramSourceActive bool
 	ProgramSourceRate   string
-	ProgramLastError    string
-	ProgramPlan         string
-	ProgramPlanReason   string
-	ProgramSourceCFR    bool
-	ProgramSourceJitter float64
-	ProgramSourceGapMS  float64
+	// Timeline rescaling state (source timestamps rewritten, the picture is untouched).
+	ProgramRescaleMode       string
+	ProgramRescaleFactor     float64
+	ProgramRescaleSourceRate float64
+	ProgramRescaleSince      string
+	ProgramLastError         string
+	ProgramPlan              string
+	ProgramPlanReason        string
+	ProgramSourceCFR         bool
+	ProgramSourceJitter      float64
+	ProgramSourceGapMS       float64
 	// ProgramMetrics is the publisher's own progress, so the transcode cost is measurable.
 	ProgramMetrics *ProgramMetrics
 	// Measured program A/V offset: the one signal the clock metrics cannot see.
@@ -1449,6 +1462,10 @@ func (v *ForwardTask) queryStatus() ForwardTaskStatus {
 			status.ProgramSourceJitter = ps.SourceJitterMS
 			status.ProgramSourceGapMS = ps.SourceMaxGapMS
 			status.ProgramSourceRate = ps.SourceRate
+			status.ProgramRescaleMode = ps.RescaleMode
+			status.ProgramRescaleFactor = ps.RescaleFactor
+			status.ProgramRescaleSourceRate = ps.RescaleSourceRate
+			status.ProgramRescaleSince = ps.RescaleSince
 			status.ProgramMetrics = ps.ProgramMetrics
 			status.ProgramAVOffsetMS, status.ProgramAVSkewPerMin = ps.AVOffsetMS, ps.AVSkewPerMin
 			status.ProgramAVDriftPerMin, status.ProgramAVSamples = ps.AVDriftPerMin, ps.AVSamples

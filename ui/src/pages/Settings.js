@@ -1315,6 +1315,29 @@ function SettingForwardSlate() {
       <Form.Text className="text-muted">{t('settings.sourceArchiveHint')}</Form.Text>
     </Form.Group>
     <Form.Group className="mb-3">
+      <Form.Label>{t('settings.rescaleTitle')}</Form.Label>
+      <div className="d-flex gap-3 flex-wrap">
+        <Form.Check inline type="radio" name="forward-rescale" id="forward-rescale-auto"
+          label={t('settings.rescaleAuto')} checked={(conf.timelineRescaleMode || 'auto') === 'auto'}
+          onChange={() => setConf({...conf, timelineRescaleMode: 'auto'})} />
+        <Form.Check inline type="radio" name="forward-rescale" id="forward-rescale-off"
+          label={t('settings.rescaleOff')} checked={conf.timelineRescaleMode === 'off'}
+          onChange={() => setConf({...conf, timelineRescaleMode: 'off'})} />
+        <Form.Check inline type="radio" name="forward-rescale" id="forward-rescale-manual"
+          label={t('settings.rescaleManual')} checked={conf.timelineRescaleMode === 'manual'}
+          onChange={() => setConf({...conf, timelineRescaleMode: 'manual'})} />
+      </div>
+      <Form.Text className="text-muted d-block">{t('settings.rescaleHint')}</Form.Text>
+      {conf.timelineRescaleMode === 'manual' && (
+        <div className="mt-2 d-flex gap-2 align-items-center">
+          <Form.Control as="input" type="number" step="0.01" min="0.5" max="2" style={{maxWidth: 140}}
+            value={conf.timelineRescaleRate || 1}
+            onChange={e => setConf({...conf, timelineRescaleRate: Number(e.target.value) || 1})} />
+          <span className="small text-muted">{t('settings.rescaleManualHint')}</span>
+        </div>
+      )}
+    </Form.Group>
+    <Form.Group className="mb-3">
       <Form.Label>{t('settings.slateOfflineMinutes')}</Form.Label>
       <Form.Control as="input" type="number" min="1" max="1440" disabled={!conf.offlineStopEnabled}
         value={conf.offlineStopMinutes || 5} onChange={e => setConf({...conf, offlineStopMinutes: Number(e.target.value) || 5})} />
