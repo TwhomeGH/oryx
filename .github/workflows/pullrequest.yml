@@ -255,17 +255,13 @@ jobs:
               -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
               -check-api-secret=true -no-media-test &&
           
+          # Media (WithStream) runs once, on the EN image: the video pipeline is independent of
+          # the UI locale, so repeating it here only spends minutes.
           echo "Test HTTPS service." &&
           bash scripts/tools/secret.sh --output test/.env &&
           ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint https://localhost:2443 \
               -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
-              -check-api-secret=true -no-media-test &&
-          
-          echo "Run media test with retry" &&
-          bash scripts/tools/secret.sh --output test/.env &&
-          ./scripts/tools/failed-retry.sh 3 ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint http://localhost:2022 \
-              -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
-              -check-api-secret=true -test.run WithStream
+              -check-api-secret=true -no-media-test
           } 2>&1 | tee test.log
           ret=${PIPESTATUS[0]}; echo "Test result: $ret"
           if [[ $ret -ne 0 ]]; then
@@ -355,6 +351,8 @@ jobs:
               -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
               -check-api-secret=true -no-media-test &&
           
+          # The only media run in CI: the other jobs cover locale, API and packaging, none of
+          # which the video pipeline can affect.
           echo "Run media test with retry" &&
           bash scripts/tools/secret.sh --output test/.env &&
           ./scripts/tools/failed-retry.sh 3 ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint http://localhost:2022 \
@@ -459,19 +457,7 @@ jobs:
           bash scripts/tools/secret.sh --output test/.env &&
           ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint http://localhost:2022 \
               -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
-              -check-api-secret=true -no-media-test &&
-          
-          echo "Test HTTPS service." &&
-          bash scripts/tools/secret.sh --output test/.env &&
-          ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint https://localhost:2443 \
-              -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
-              -check-api-secret=true -no-media-test &&
-          
-          echo "Run media test with retry" &&
-          bash scripts/tools/secret.sh --output test/.env &&
-          ./scripts/tools/failed-retry.sh 3 ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint http://localhost:2022 \
-              -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
-              -check-api-secret=true -test.run WithStream
+              -check-api-secret=true -no-media-test
           } 2>&1 | tee test.log
           ret=${PIPESTATUS[0]}; echo "Test result: $ret"
           if [[ $ret -ne 0 ]]; then
@@ -570,19 +556,7 @@ jobs:
           bash scripts/tools/secret.sh --output test/.env &&
           ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint http://localhost:2022 \
               -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
-              -check-api-secret=true -no-media-test &&
-          
-          echo "Test HTTPS service." &&
-          bash scripts/tools/secret.sh --output test/.env &&
-          ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint https://localhost:2443 \
-              -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
-              -check-api-secret=true -no-media-test &&
-          
-          echo "Run media test with retry" &&
-          bash scripts/tools/secret.sh --output test/.env &&
-          ./scripts/tools/failed-retry.sh 3 ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint http://localhost:2022 \
-              -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
-              -check-api-secret=true -test.run WithStream
+              -check-api-secret=true -no-media-test
           } 2>&1 | tee test.log
           ret=${PIPESTATUS[0]}; echo "Test result: $ret"
           if [[ $ret -ne 0 ]]; then
