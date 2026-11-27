@@ -325,15 +325,7 @@ jobs:
           bash scripts/tools/secret.sh --output test/.env &&
           ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint https://localhost:2443 \
               -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
-              -check-api-secret=true -no-media-test &&
-          
-          # The only media run in CI: the other jobs cover locale, API and packaging, none of
-          # which the video pipeline can affect.
-          echo "Run media test with retry" &&
-          bash scripts/tools/secret.sh --output test/.env &&
-          ./scripts/tools/failed-retry.sh 3 ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint http://localhost:2022 \
-              -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
-              -check-api-secret=true -test.run WithStream
+              -check-api-secret=true -no-media-test
           } 2>&1 | tee test.log
           ret=${PIPESTATUS[0]}; echo "Test result: $ret"
           if [[ $ret -ne 0 ]]; then
@@ -345,6 +337,86 @@ jobs:
           kill $pid_docker 2>/dev/null
           echo "Log of docker.log" && cat docker.log
           
+          exit $ret
+    runs-on: ubuntu-22.04
+
+  test-media:
+    name: Media group ${{ matrix.group }}
+    needs:
+      - envs
+      - build-platform-image
+    strategy:
+      fail-fast: false
+      # Three balanced groups measured from a real run's per-test durations (2026-11-27): 385s each,
+      # so the media suite finishes in about 6.5 minutes of test time instead of 19.4 minutes
+      # serially. scripts/tools/check-media-groups.py fails CI if a WithStream test is not covered.
+      matrix:
+        include:
+          - group: 1
+            tests: 'TestScenario_WithStream_Unpublished_EndRecordMp4|TestScenario_WithStream_PublishRtmpRecordMp4|TestScenario_WithStream_CallbackOnRecordMp4|TestScenario_WithStream_PublishRtmpTranscodeDefault|TestScenario_WithStream_PublishRtmpTranscodeMono|TestScenario_WithStream_PublishCameraStreamUrl|TestMedia_WithStream_PublishRtmpPlayFlv_SecretQuery|TestScenario_WithStream_CallbackOnPublishSuccess|TestScenario_WithStream_PublishRtmpForwardKeepalive|TestSystem_WithStream_PublishRtmpKickoff|TestMedia_WithStream_LiveRoomPublishInvalidStream|TestScenario_WithStream_CallbackOnPublishFailed|TestMedia_WithStream_LiveRoomPublishInvalidSecret'
+          - group: 2
+            tests: 'TestScenario_WithStream_Publishing_EndRecordMp4|TestScenario_WithStream_PublishCameraDuration|TestScenario_WithStream_RecordWithGlobFiltersAllowed|TestScenario_WithStream_PublishCameraVideoOnly|TestScenario_WithStream_PublishRtmpTranscodeFollow|TestScenario_WithStream_PublishVLiveServerFile|TestScenario_WithStream_PublishRtmpForwardPlatform|TestMedia_WithStream_PublishRtmpPlayFlv_SecretStream|TestMedia_WithStream_PublishSrtPlayFlv_SecretQuery'
+          - group: 3
+            tests: 'TestMedia_WithStream_PublishRtmpPlayHls_NoHlsCtx|TestMedia_WithStream_PublishRtmpPlayHls_WithHlsCtx|TestScenario_WithStream_PostProcessCpFile_RecordMp4|TestMedia_WithStream_PublishRtmpPlayHls_SecretQuery|TestScenario_WithStream_RecordWithGlobFiltersDenied|TestScenario_WithStream_PublishRtmpTranscodeStereo|TestMedia_WithStream_LiveRoomPublishStream|TestScenario_WithStream_PublishVliveStreamUrl|TestScenario_WithStream_PublishRtmpForwardSlate|TestMedia_WithStream_LiveRoomCreateQueryRemove|TestOpenAI_WithStream_TranscriptASR|TestOpenAI_WithStream_Transcript_ClearSubtitle'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Download test file
+        run: |
+          curl --fail --location --output test/source.200kbps.768x320.flv \
+            https://raw.githubusercontent.com/ossrs/srs/develop/doc/source.flv
+          sz=$(stat -c%s test/source.200kbps.768x320.flv)
+          if [ "$sz" -lt 1000000 ]; then
+            echo "::error::test input file too small (${sz} bytes), download likely failed"
+            exit 1
+          fi
+      - name: Cache ffmpeg
+        uses: actions/cache@v5
+        with:
+          path: ~/ffmpeg-bin
+          key: ffmpeg-btbn-linux64-gpl-v1
+      - name: Install tools
+        run: |
+          if [ ! -x "$HOME/ffmpeg-bin/ffmpeg" ]; then
+            mkdir -p "$HOME/ffmpeg-bin"
+            curl -L https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz \
+              | tar xJ --strip-components=2 -C "$HOME/ffmpeg-bin/" \
+                  ffmpeg-master-latest-linux64-gpl/bin/ffmpeg \
+                  ffmpeg-master-latest-linux64-gpl/bin/ffprobe
+          fi
+          sudo install -m 755 "$HOME/ffmpeg-bin/ffmpeg" "$HOME/ffmpeg-bin/ffprobe" /usr/local/bin/
+          ffmpeg -version
+      - uses: actions/download-artifact@v7
+        with:
+          name: platform-cache
+      - name: Run test for platform image
+        run: |
+          docker load -i platform.tar
+          docker tag platform ossrs/oryx:5
+          docker run --rm -d -p 2022:2022 -p 2443:2443 -p 1935:1935 \
+            -p 8000:8000/udp -p 10080:10080/udp --name oryx \
+            -v /data:/data -e REACT_APP_LOCALE=en ossrs/oryx:5
+      - name: Check and Test service
+        run: |
+          set +e
+          docker logs -f oryx >docker.log 2>&1 & pid_docker=$!
+          {
+          # Each group starts a fresh container, so it needs the one-time init before the subset.
+          make -j -C test &&
+          bash scripts/tools/secret.sh --output test/.env &&
+          ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint http://localhost:2022 \
+              -srs-log=true -wait-ready=true -init-password=true -init-self-signed-cert=true \
+              -check-api-secret=true -test.run TestSystem_Empty &&
+          ./scripts/tools/failed-retry.sh 2 ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint http://localhost:2022 \
+              -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
+              -check-api-secret=true -test.run '${{ matrix.tests }}'
+          } 2>&1 | tee test.log
+          ret=${PIPESTATUS[0]}; echo "Test result: $ret"
+          if [[ $ret -ne 0 ]]; then
+            bash scripts/tools/github-test-annotations.sh "Media group ${{ matrix.group }}" "$ret" test.log docker.log
+          fi
+          docker stop oryx
+          kill $pid_docker 2>/dev/null
           exit $ret
     runs-on: ubuntu-22.04
 
@@ -553,6 +625,7 @@ jobs:
       - run-test
       - test-zh-image
       - test-en-image
+      - test-media
       - test-zh-installer
       - test-en-installer
     steps:
@@ -574,6 +647,9 @@ jobs:
         with:
           go-version: '1.26'
           cache: false
+      # A media test that is missing from every parallel group would silently never run.
+      - name: Verify every WithStream test is assigned to exactly one group
+        run: python3 scripts/tools/check-media-groups.py
       - name: Verify no new exported Go symbol lacks a doc comment
         shell: bash
         run: go run scripts/tools/godoccheck.go -dir platform -check
