@@ -21,6 +21,13 @@
     映像標籤，預設 oryx:local。
 .PARAMETER Container
     容器名稱，預設 oryx。
+.PARAMETER SrsImage
+SRS core image to build against (default: the Dockerfile's ARG SRS_IMAGE). A fork core must expose
+the same layout; the build is tagged oryx:local-srs so oryx:local is never overwritten.
+
+.PARAMETER SrsSource
+Label shown in the UI footer/version API (upstream or local), used with -SrsImage.
+
 .PARAMETER ComposeDir
     docker-compose 所在目錄；指定後會記住供下次使用。
 .PARAMETER Check

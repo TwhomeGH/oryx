@@ -155,8 +155,10 @@ jobs:
           provenance: false
           cache-from: type=gha,scope=oryx-image
           cache-to: type=gha,mode=max,scope=oryx-image
-      - name: Show images
-        run: docker images
+      - name: Save image
+        run: |
+          docker images
+          # Later jobs download this artifact and load it, so no second build is needed.
           docker save -o platform.tar platform:latest
       - name: Verify Valkey runtime
         run: |

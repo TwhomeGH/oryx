@@ -91,7 +91,9 @@ jobs:
           cache-from: type=gha,scope=oryx-image
           cache-to: type=gha,mode=max,scope=oryx-image
       - name: Show images
-        run: docker images
+        run: |
+          docker images
+          docker save -o platform.tar platform:latest
       - name: Verify Valkey runtime
         run: |
           docker run --rm --network none --entrypoint bash \
