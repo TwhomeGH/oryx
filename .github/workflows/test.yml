@@ -14,35 +14,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  quiet-gate:
-    name: quiet-gate
-    runs-on: ubuntu-22.04
-    # Debounce main/release-branch pushes: wait for 10 minutes without a newer push before
-    # running the suite. PRs and release tags (v*) run immediately.
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/v')
-    outputs:
-      stale: ${{ steps.check.outputs.stale }}
-    steps:
-      - name: Wait for a 10-minute quiet window
-        id: check
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          echo "Waiting 10min for a quiet window; a newer push cancels this run."
-          sleep 600
-          latest=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_REF_NAME}" --jq .sha)
-          if [ "$latest" != "$GITHUB_SHA" ]; then
-            echo "stale=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Newer commit ${latest} exists; skipping this stale run."
-          else
-            echo "stale=false" >> "$GITHUB_OUTPUT"
-          fi
+  # No quiet-gate job: concurrency below already keeps exactly one running and one pending run per
+  # ref, so a debounce delay only burned a runner for 10 minutes and made superseded runs report
+  # success with every real job skipped (observed 2026-11-27: a "green" run that tested nothing).
   envs:
     name: envs
-    needs:
-      - quiet-gate
-    if: needs.quiet-gate.outputs.stale != 'true'
     steps:
       ##################################################################################################################
       # Git checkout
