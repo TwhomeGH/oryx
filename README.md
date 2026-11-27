@@ -9,7 +9,8 @@
 > 537 commits while upstream has 6, and the version lines differ (`v5.22.16` here, `v7.15.26` upstream).
 > Use this repository's `docs/` for install, upgrade and API.
 
-> 上游仍在维护（最近提交 2026-11-18，2026-09-14 发布 v7.15.26）；差异来自方向不同，不是谁停止维护。
+> 上游在 2024-11 至 2026-09 之间没有提交，2026-09 起重启维护（版本线改为 7.x，内容以建构链、
+> SRS 7 与弃用为主，未新增功能）。本仓库在同一期间累积了 537 个提交，因此两者已是不同的产品线。
 > 详见 [Fork 定位与赞助管道](docs/fork-sponsorship.md)。
 
 [![](https://img.shields.io/twitter/follow/srs_server?style=social)](https://twitter.com/srs_server)
