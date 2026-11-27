@@ -161,6 +161,21 @@ jobs:
         env:
           RELEASE_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
+          set -euo pipefail
+          # GHCR occasionally answers "unknown blob" mid-push (observed 2026-11-27: all layers
+          # pushed, then the registry rejected the manifest). A retry re-uploads only what is
+          # missing, so treat it as transient rather than failing a whole release.
           while IFS= read -r tag; do
-            if [ -n "$tag" ]; then docker push "$tag"; fi
+            [ -n "$tag" ] || continue
+            for attempt in 1 2 3; do
+              if docker push "$tag"; then
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo "::error::docker push $tag failed after 3 attempts"
+                exit 1
+              fi
+              echo "push $tag failed (attempt $attempt), retrying in ${attempt}0s"
+              sleep "${attempt}0"
+            done
           done <<< "$RELEASE_TAGS"
