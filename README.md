@@ -1,11 +1,16 @@
 # ORYX
 
-> 注意：本仓库是 [ossrs/oryx](https://github.com/ossrs/oryx) 的社区维护分支。由于原项目疑似已停止维护，
-> 本项目会持续套用上游未处理的 PR，并继续进行维护。
+> 注意：本仓库是 [ossrs/oryx](https://github.com/ossrs/oryx) 的**独立维护分支，不是同一产品的另一个版本**。
+> 两者自 2026-08-11 的共同祖先分开演化：本仓库已累积 537 个提交，上游同期 6 个；版本线也不同
+> （本仓库 `v5.22.16`，上游 `v7.15.26`）。安装、升级与 API 请以本仓库 `docs/` 为准。
 
-> Note: This is a community-maintained fork of [ossrs/oryx](https://github.com/ossrs/oryx).
-> As the upstream project appears to be inactive, this fork will continue to apply outstanding
-> unmerged PRs and keep the project maintained.
+> Note: This is an **independently maintained** fork of [ossrs/oryx](https://github.com/ossrs/oryx),
+> not another version of the same product. Since the common ancestor (2026-08-11) this repository has
+> 537 commits while upstream has 6, and the version lines differ (`v5.22.16` here, `v7.15.26` upstream).
+> Use this repository's `docs/` for install, upgrade and API.
+
+> 上游仍在维护（最近提交 2026-11-18，2026-09-14 发布 v7.15.26）；差异来自方向不同，不是谁停止维护。
+> 详见 [Fork 定位与赞助管道](docs/fork-sponsorship.md)。
 
 [![](https://img.shields.io/twitter/follow/srs_server?style=social)](https://twitter.com/srs_server)
 [![](https://badgen.net/discord/members/bQUPDRqy79)](https://discord.gg/bQUPDRqy79)
@@ -29,12 +34,16 @@ docker run --restart always -d --name oryx \
   -v oryx-data:/data \
   -p 2022:2022 -p 2443:2443 -p 1935:1935 \
   -p 8000:8000/udp -p 10080:10080/udp \
-  ghcr.io/twhomegh/oryx:v5.15.20
+  ghcr.io/twhomegh/oryx:latest
 ```
 
 启动后打开 <http://localhost:2022> 进入管理界面。
 
-> 在中国大陆可使用 `registry.cn-hangzhou.aliyuncs.com/ossrs/oryx:5` 加速 Docker 拉取。
+> `:latest` 指向最近一次正式 release（例如 `v5.22.16`）。正式环境建议固定版本号，例如
+> `ghcr.io/twhomegh/oryx:v5.22.16`，避免自动升级；可用版本见
+> [Docker 使用说明](docs/docker-usage.md)。
+>
+> 上游在阿里云镜像站的 `ossrs/oryx` 是**上游映像**（v7 线），与本仓库不相容，不能用来部署本 fork。
 
 ## 文档
 
