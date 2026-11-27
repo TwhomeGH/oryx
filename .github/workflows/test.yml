@@ -53,9 +53,9 @@ jobs:
       # the Go platform and rebuilds the UI from scratch every time (~minutes), while the inputs
       # (vendor/, ui/package-lock.json, Dockerfile) rarely change between runs.
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
       - name: Build image for platform
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
