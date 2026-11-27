@@ -228,6 +228,11 @@ jobs:
           ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint http://localhost:2022 \
               -srs-log=true -wait-ready=true -init-password=true -init-self-signed-cert=true \
               -check-api-secret=true -test.run TestSystem_Empty &&
+          # vLive tests copy their source into /data/upload, which the runner user cannot write.
+          # The serial job did this chmod; the parallel groups must too (it is a prerequisite,
+          # not a parallelism conflict).
+          sudo mkdir -p /data/upload &&
+          sudo chmod 777 /data/upload &&
           ./scripts/tools/failed-retry.sh 2 ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint http://localhost:2022 \
               -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
               -check-api-secret=true -test.run '${{ matrix.tests }}'
