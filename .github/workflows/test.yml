@@ -30,16 +30,20 @@ jobs:
       #   SRS_MAJOR=1
       # @see https://docs.github.com/en/actions/reference/workflow-commands-for-github-actions#setting-an-environment-variable
       - name: Generate varaiables
+        id: matrix
         run: |
           SRS_TAG=$(bash scripts/version.sh)
           echo "SRS_TAG=$SRS_TAG" >> $GITHUB_ENV
           SRS_MAJOR=$(echo $SRS_TAG| awk -F '.' '{print $1}' |sed 's/v//g')
           echo "SRS_MAJOR=$SRS_MAJOR" >> $GITHUB_ENV
           echo "SRS_TAG:$SRS_TAG, SRS_MAJOR:$SRS_MAJOR"
+          # One source of truth for the parallel media groups, consumed by every workflow.
+          echo "mediaMatrix=$(python3 -c 'import json;print(json.dumps(json.load(open("test/media-groups.json"))))')" >> $GITHUB_OUTPUT
     # Map a step output to a job output, see https://docs.github.com/en/actions/using-jobs/defining-outputs-for-jobs
     outputs:
       SRS_TAG: ${{ env.SRS_TAG }}
       SRS_MAJOR: ${{ env.SRS_MAJOR }}
+      mediaMatrix: ${{ steps.matrix.outputs.mediaMatrix }}
     runs-on: ubuntu-22.04
 
   test-en-image:
@@ -136,8 +140,7 @@ jobs:
               -srs-log=true -wait-ready=true -init-password=true -init-self-signed-cert=true \
               -check-api-secret=true -test.run TestSystem_Empty &&
           
-          echo "Make upload writable." &&
-          sudo chmod 777 /data/upload &&
+          bash scripts/tools/prepare-test-env.sh &&
           
           echo "Test HTTP service." &&
           bash scripts/tools/secret.sh --output test/.env &&
@@ -172,14 +175,7 @@ jobs:
       - test-en-image
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - group: 1
-            tests: 'TestScenario_WithStream_Unpublished_EndRecordMp4|TestScenario_WithStream_PublishRtmpRecordMp4|TestScenario_WithStream_CallbackOnRecordMp4|TestScenario_WithStream_PublishRtmpTranscodeDefault|TestScenario_WithStream_PublishRtmpTranscodeMono|TestScenario_WithStream_PublishCameraStreamUrl|TestMedia_WithStream_PublishRtmpPlayFlv_SecretQuery|TestScenario_WithStream_CallbackOnPublishSuccess|TestScenario_WithStream_PublishRtmpForwardKeepalive|TestSystem_WithStream_PublishRtmpKickoff|TestMedia_WithStream_LiveRoomPublishInvalidStream|TestScenario_WithStream_CallbackOnPublishFailed|TestMedia_WithStream_LiveRoomPublishInvalidSecret'
-          - group: 2
-            tests: 'TestScenario_WithStream_Publishing_EndRecordMp4|TestScenario_WithStream_PublishCameraDuration|TestScenario_WithStream_RecordWithGlobFiltersAllowed|TestScenario_WithStream_PublishCameraVideoOnly|TestScenario_WithStream_PublishRtmpTranscodeFollow|TestScenario_WithStream_PublishVLiveServerFile|TestScenario_WithStream_PublishRtmpForwardPlatform|TestMedia_WithStream_PublishRtmpPlayFlv_SecretStream|TestMedia_WithStream_PublishSrtPlayFlv_SecretQuery'
-          - group: 3
-            tests: 'TestMedia_WithStream_PublishRtmpPlayHls_NoHlsCtx|TestMedia_WithStream_PublishRtmpPlayHls_WithHlsCtx|TestScenario_WithStream_PostProcessCpFile_RecordMp4|TestMedia_WithStream_PublishRtmpPlayHls_SecretQuery|TestScenario_WithStream_RecordWithGlobFiltersDenied|TestScenario_WithStream_PublishRtmpTranscodeStereo|TestMedia_WithStream_LiveRoomPublishStream|TestScenario_WithStream_PublishVliveStreamUrl|TestScenario_WithStream_PublishRtmpForwardSlate|TestMedia_WithStream_LiveRoomCreateQueryRemove|TestOpenAI_WithStream_TranscriptASR|TestOpenAI_WithStream_Transcript_ClearSubtitle'
+      matrix: ${{ fromJson(needs.envs.outputs.mediaMatrix) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -228,12 +224,11 @@ jobs:
           ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint http://localhost:2022 \
               -srs-log=true -wait-ready=true -init-password=true -init-self-signed-cert=true \
               -check-api-secret=true -test.run TestSystem_Empty &&
-          # vLive tests copy their source into /data/upload, which the runner user cannot write.
-          # The serial job did this chmod; the parallel groups must too (it is a prerequisite,
-          # not a parallelism conflict).
-          sudo mkdir -p /data/upload &&
-          sudo chmod 777 /data/upload &&
-          ./scripts/tools/failed-retry.sh 2 ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint http://localhost:2022 \
+          bash scripts/tools/prepare-test-env.sh &&
+          # -test.shuffle=on: the groups exist to prove each media test owns its own state. If a
+          # test only passes because another one ran first, a random order exposes it (the seed is
+          # printed, so the failure is reproducible).
+          ./scripts/tools/failed-retry.sh 2 ./test/oryx.test -test.timeout=1h -test.failfast -test.v -test.shuffle=on -endpoint http://localhost:2022 \
               -srs-log=true -wait-ready=true -init-password=false -init-self-signed-cert=false \
               -check-api-secret=true -test.run '${{ matrix.tests }}'
           } 2>&1 | tee test.log

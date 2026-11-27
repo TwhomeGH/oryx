@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
 """Guard the media test groups against silent coverage loss.
 
-CI splits the `WithStream` suite into parallel groups. A new media test that is added to
-`test/*.go` but not to any group would simply never run, and nothing would turn red — the worst
-kind of gap. This check fails when:
+The groups live in `test/media-groups.json`, which BOTH workflows consume through a matrix
+expression, so there is one definition instead of two copies that can drift. A new media test that
+is not assigned to any group would simply never run and nothing would turn red, so this check fails
+when:
   * a WithStream test exists in the source but is missing from every group,
-  * the same test appears in more than one group (duplicate work / double failure),
+  * the same test appears in more than one group,
   * a group names a test that no longer exists (typo or renamed test).
-
-Run with --check in CI; prints the groups it found so a failure is self-explanatory.
 """
 import io
+import json
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW = ROOT / ".github" / "workflows" / "pullrequest.yml"
-WORKFLOW_DEV = ROOT / ".github" / "workflows" / "test.yml"
+GROUPS = ROOT / "test" / "media-groups.json"
 TESTS_DIR = ROOT / "test"
+WORKFLOWS = [ROOT / ".github" / "workflows" / "test.yml",
+             ROOT / ".github" / "workflows" / "pullrequest.yml"]
+MATRIX_EXPR = "fromJson(needs.envs.outputs.mediaMatrix)"
 
 
 def source_tests() -> set[str]:
@@ -29,28 +31,11 @@ def source_tests() -> set[str]:
     return names
 
 
-def workflow_groups(path: Path = None) -> dict[int, list[str]]:
-    text = io.open(path or WORKFLOW, encoding="utf-8").read()
-    marker = text.index("  test-media:")
-    end = text.index("    steps:", marker)
-    block = text[marker:end]
-    groups = {}
-    for m in re.finditer(r"- group: (\d+)\s*\n\s*tests: '([^']+)'", block):
-        groups[int(m.group(1))] = m.group(2).split("|")
-    return groups
-
-
 def main() -> int:
-    groups = workflow_groups()
+    data = json.loads(io.open(GROUPS, encoding="utf-8").read())
+    groups = {int(g["group"]): g["tests"].split("|") for g in data.get("include", [])}
     if not groups:
-        print("FAIL: no media groups found in %s" % WORKFLOW)
-        return 1
-
-    dev = workflow_groups(WORKFLOW_DEV)
-    if dev != groups:
-        print("FAIL: the media matrix differs between test.yml and pullrequest.yml")
-        print("  pullrequest:", {k: len(v) for k, v in sorted(groups.items())})
-        print("  test.yml:   ", {k: len(v) for k, v in sorted(dev.items())})
+        print("FAIL: no groups in %s" % GROUPS)
         return 1
 
     listed = [name for names in groups.values() for name in names]
@@ -58,17 +43,21 @@ def main() -> int:
     covered = set(listed)
     source = source_tests()
 
-    seen = set()
     for group, names in sorted(groups.items()):
         print("group %d: %d tests" % (group, len(names)))
-        seen.update(names)
 
     problems = []
-    missing = sorted(source - covered)
-    unknown = sorted(covered - source)
-    if missing:
+
+    # The workflows must consume the shared file, not carry their own copy (two copies drift).
+    for path in WORKFLOWS:
+        text = io.open(path, encoding="utf-8").read()
+        if MATRIX_EXPR not in text:
+            problems.append("%s does not use %s" % (path.name, MATRIX_EXPR))
+        if "- group:" in text:
+            problems.append("%s still contains an inline group list; edit test/media-groups.json" % path.name)
+    if missing := sorted(source - covered):
         problems.append("not in any group: %s" % ", ".join(missing))
-    if unknown:
+    if unknown := sorted(covered - source):
         problems.append("listed but no such test: %s" % ", ".join(unknown))
     if duplicates:
         problems.append("in more than one group: %s" % ", ".join(duplicates))
@@ -76,7 +65,7 @@ def main() -> int:
     if problems:
         for p in problems:
             print("FAIL:", p)
-        print("Fix the media matrix in %s (or the test names in test/*.go)." % WORKFLOW)
+        print("Fix %s (or the test names in test/*.go)." % GROUPS)
         return 1
 
     print("ok: %d WithStream tests, all assigned exactly once" % len(source))
