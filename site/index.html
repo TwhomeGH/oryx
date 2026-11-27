@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oryx 獨立維護分支 — 直播、轉播與診斷</title>
+<meta name="description" content="Oryx（原 SRS Stack）的獨立維護分支：以 SRS 7 為核心，加入多平台轉播 program bus 與備援、時間軸重縮放、完整診斷與 API 文件。">
+<style>
+  :root {
+    --bg: #f7f8fa;
+    --surface: #ffffff;
+    --text: #16181d;
+    --muted: #5c6370;
+    --border: #e3e6ec;
+    --accent: #2f6fed;
+    --accent-soft: #eaf1ff;
+    --code-bg: #12141a;
+    --code-text: #e7eaf0;
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115;
+      --surface: #171a21;
+      --text: #e9ecf2;
+      --muted: #9aa3b2;
+      --border: #262b35;
+      --accent: #7aa2ff;
+      --accent-soft: #17223b;
+      --code-bg: #0b0d11;
+      --code-text: #e7eaf0;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC",
+          "Microsoft JhengHei", sans-serif;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 40px 20px 64px; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 28px; }
+  .brand { font-weight: 700; font-size: 22px; letter-spacing: .02em; }
+  .tag {
+    font-size: 12px; color: var(--accent); background: var(--accent-soft);
+    border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px;
+  }
+  h1 { font-size: 30px; line-height: 1.3; margin: 0 0 10px; }
+  h2 { font-size: 19px; margin: 40px 0 12px; }
+  p.lead { color: var(--muted); font-size: 17px; margin: 0 0 8px; }
+  .notice {
+    border-left: 3px solid var(--accent); background: var(--surface);
+    border-radius: 0 var(--radius) var(--radius) 0; padding: 12px 16px; margin: 18px 0 0;
+    color: var(--muted); font-size: 14.5px;
+  }
+  pre {
+    background: var(--code-bg); color: var(--code-text); padding: 16px 18px; border-radius: var(--radius);
+    overflow-x: auto; font-size: 13.5px; line-height: 1.55;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  pre .c { color: #8b93a7; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  .card h3 { margin: 0 0 6px; font-size: 15.5px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14.5px; }
+  ul.links { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 20px; }
+  ul.links li { padding: 5px 0; border-bottom: 1px dashed var(--border); }
+  ul.links span { display: block; color: var(--muted); font-size: 13px; }
+  footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13.5px; }
+  .repo { color: var(--muted); font-size: 14px; }
+  .en { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <span class="brand">ORYX</span>
+    <span class="tag">獨立維護分支</span>
+    <span class="tag" title="本頁版本由 CI 從 platform/version.go 注入">__ORYX_VERSION__</span>
+  </header>
+
+  <h1>Oryx（原 SRS Stack）</h1>
+  <p class="lead">一體化、可自架的直播與 WebRTC 服務。本分支以 <strong>SRS 7</strong> 為核心，加入多平台轉播的
+    program bus 與備援、來源時間軸重縮放、完整診斷，以及自動產生的 API 文件。</p>
+
+  <div class="notice">
+    <strong>與上游的關係：</strong>本倉庫自 2026-08-11 的共同祖先與
+    <a href="https://github.com/ossrs/oryx">ossrs/oryx</a> 分開演化，版本線不同（本分支 5.22.x，上游 7.15.x）。
+    安裝、升級與 API 請以<strong>本倉庫的 <a href="https://github.com/TwhomeGH/oryx/tree/main/docs">docs/</a></strong> 為準；
+    上游文件只在上游行為與本分支一致時適用。
+    <a href="https://github.com/TwhomeGH/oryx/blob/main/docs/fork-sponsorship.md">完整說明與差異表</a>
+  </div>
+
+  <h2>快速開始</h2>
+<pre><span class="c"># 版本請固定，例如 :v5.22.16；:latest 指向最近一次 release</span>
+docker run --restart always -d --name oryx \
+  -v oryx-data:/data \
+  -p 2022:2022 -p 2443:2443 -p 1935:1935 \
+  -p 8000:8000/udp -p 10080:10080/udp \
+  ghcr.io/twhomegh/oryx:latest</pre>
+  <p class="lead">啟動後開啟 <code>http://localhost:2022</code> 進入管理介面。</p>
+
+  <h2>本分支的重點</h2>
+  <div class="grid">
+    <div class="card">
+      <h3>多平台轉播：program bus</h3>
+      <p>單一節目源供所有目標讀取，來源短暫中斷時下游不跟著斷；hold 與 composite 兩種備援可選。</p>
+    </div>
+    <div class="card">
+      <h3>時間軸策略與重縮放</h3>
+      <p>CFR／VFR 決策可選，時間戳損壞只修時間軸；來源時鐘跑得比真實時間快時自動縮放回 1.0。</p>
+    </div>
+    <div class="card">
+      <h3>完整診斷</h3>
+      <p>GPU、Redis、磁碟、錄影、WebRTC、平台回呼、SRS 日誌與串流生命週期，都在同一個主控台。</p>
+    </div>
+    <div class="card">
+      <h3>轉播可觀測性</h3>
+      <p>管線歷史、交付延遲、音畫同步量測、告警歷史（含折疊與已讀），以及逐目標的拒絕分類。</p>
+    </div>
+    <div class="card">
+      <h3>API 文件</h3>
+      <p>149 個端點索引、OpenAPI 規格與可搜尋的瀏覽頁，全部由程式與實際回應產生，CI 驗證不漂移。</p>
+    </div>
+    <div class="card">
+      <h3>繁體中文與 CI</h3>
+      <p>zh-TW 語系由 zh-CN 產生；CI 依實測耗時把推流測試分片並行，映像需測試通過才發佈。</p>
+    </div>
+  </div>
+
+  <h2>文件入口</h2>
+  <ul class="links">
+    <li><a href="https://github.com/TwhomeGH/oryx/blob/main/docs/deploy-guide.md">部署指南</a>
+      <span>連接埠、<code>/data</code>、環境變數</span></li>
+    <li><a href="https://github.com/TwhomeGH/oryx/blob/main/docs/docker-usage.md">Docker 使用</a>
+      <span>GHCR 映像、版本更新與回退</span></li>
+    <li><a href="https://github.com/TwhomeGH/oryx/blob/main/docs/forward-program-bus.md">轉播架構</a>
+      <span>program bus、備援、時間軸</span></li>
+    <li><a href="https://github.com/TwhomeGH/oryx/blob/main/docs/api-reference.md">API 參考</a>
+      <span>全部 <code>/terraform/v1</code> 端點</span></li>
+    <li><a href="https://github.com/TwhomeGH/oryx/blob/main/docs/change-history.md">變更歷史</a>
+      <span>逐版本改動與原因</span></li>
+    <li><a href="https://github.com/TwhomeGH/oryx/blob/main/docs/README.md">全部文件</a>
+      <span>索引與閱讀順序</span></li>
+  </ul>
+
+  <h2>贊助與支援</h2>
+  <p class="lead">本分支與上游是獨立專案，贊助管道分開：</p>
+  <ul class="links">
+    <li><a href="https://www.twitch.tv/coffeelatte0709/about">支持本分支</a>
+      <span>Twitch：訂閱／打賞／bits</span></li>
+    <li><a href="https://opencollective.com/srs-server">支持 SRS 本體</a>
+      <span>上游 OpenCollective</span></li>
+    <li><a href="https://github.com/TwhomeGH/oryx/issues">回報問題</a>
+      <span>Issue／PR 是最好的貢獻</span></li>
+    <li><a href="https://github.com/TwhomeGH/oryx">原始碼</a>
+      <span>GitHub 倉庫</span></li>
+  </ul>
+
+  <footer>
+    <p class="en"><strong>English:</strong> An independently maintained Oryx branch built on SRS 7, adding a
+      forwarding program bus with failover, source timeline rescaling, deep diagnostics and generated API docs.
+      It has diverged from <a href="https://github.com/ossrs/oryx">ossrs/oryx</a> (different version line);
+      use this repository's <code>docs/</code> for install and upgrade.</p>
+    <p>版本：__ORYX_VERSION__ · 本頁於部署時由 CI 注入版本號。</p>
+  </footer>
+
+</div>
+</body>
+</html>
