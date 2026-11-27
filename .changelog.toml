@@ -8,6 +8,7 @@ history = "docs/change-history.md"
 # 開發索引排除建置產物與 vendored 依賴，避免噪聲。
 exclude = [
   "platform/vendor/**",
+  "test/vendor/**",
   "ui/node_modules/**",
   "ui/build/**",
   "releases/**",

@@ -31,6 +31,27 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
+          # changelogkit lists commits and diffs, which needs the full history.
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # The package is not on PyPI: resolve the newest tag each deploy so the site follows the tool.
+      # Set the repository variable CHANGELOGKIT_REF to pin a tag for reproducible builds.
+      - name: Install changelogkit
+        env:
+          CHANGELOGKIT_REF: ${{ vars.CHANGELOGKIT_REF }}
+        run: |
+          ref="${CHANGELOGKIT_REF:-}"
+          if [ -z "$ref" ]; then
+            ref="$(git ls-remote --tags --refs https://github.com/TwhomeGH/ChangeLogKit.git \
+              | awk -F/ '{print $NF}' | grep -E '^v[0-9]+(\.[0-9]+)*$' | sort -V | tail -1)"
+          fi
+          echo "Installing changelogkit@$ref"
+          python -m pip install "git+https://github.com/TwhomeGH/ChangeLogKit.git@$ref"
+          python -m changelogkit --version
+        with:
           fetch-depth: 0 # changelogkit 需要完整歷史列 commits 與 diff
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -51,6 +72,19 @@ jobs:
         run: |
           changelogkit --locale zh-TW export site/changelog --branch main
           test -f site/changelog/index.html
+      # Generated, never committed (site/changelog/ is in .gitignore): built here and merged into
+      # the landing page's artifact, so the site has exactly one deployment and one navigation.
+      - name: Export change history site
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          out="$RUNNER_TEMP/changelog-site"
+          python -m changelogkit --locale zh-TW export "$out" --branch main
+          test -f "$out/index.html"
+          grep -q "變更歷史" "$out/index.html"
+          rm -rf site/changelog
+          cp -r "$out" site/changelog
+          echo "changelog pages: $(find site/changelog -name '*.html' | wc -l)"
       - name: Configure Pages
         uses: actions/configure-pages@v6
       - name: Upload artifact
