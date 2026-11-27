@@ -15,6 +15,7 @@
 - [Docker 空間清理指南](docker-space-cleanup.md) — build cache / 映像 / vhdx 膨脹的診斷與清理，適合反覆 build Oryx 的開發機。
 - [SRS 分離部署配置說明](srs-host-separation.md) — SRS_HOST / SRS_HTTP_STREAM_PORT 環境變數，把 SRS 拆出單獨機器跑的配置方法。
 - [本地打包 Docker 映像](local-build.md) — 不等 CI，本機一條指令建置映像並套用到 compose 的流程。
+- [測試分片與 CI 並行](test-shards.md) — 需要推流的測試如何自動分組並行、新增測試為何不必手動登記、以及自足性（shuffle）與環境前置的集中管理。
 - [映像回退指南](rollback.md) — 新版出問題時，用 sha 標籤/舊版號/tar 快速退回正常狀態的操作手冊。
 - [Forward 轉推功能架構](forward-architecture.md) — 轉推線的代碼地圖、FFmpeg 命令剖析、Redis 資料流與後續設計候選方向。
 - [Redis 架構與 Key 設計](redis-architecture.md) — 後端 Redis 的 Key 總覽、結構慣例（CONFIG/TASK/global）、動態 map 設計與擴展準則。

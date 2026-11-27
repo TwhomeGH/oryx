@@ -1,0 +1,50 @@
+{
+  "_comment": "Selection rules for the parallel test shards. There is deliberately NO list of test names: names are discovered from test/*.go, so a new test is included automatically. A test that matches neither always_include nor exclude fails the check instead of silently never running. Weights are measured durations (seconds) from a real CI run; unknown tests get defaultWeightSec.",
+  "shards": 3,
+  "defaultWeightSec": 30,
+  "always_include": [
+    "WithStream"
+  ],
+  "exclude": [
+    "^TestApi_",
+    "^TestOpenAI_",
+    "^TestSystem_",
+    "^TestMain$"
+  ],
+  "weights": {
+    "TestScenario_WithStream_Unpublished_EndRecordMp4": 80,
+    "TestScenario_WithStream_Publishing_EndRecordMp4": 69,
+    "TestMedia_WithStream_PublishRtmpPlayHls_NoHlsCtx": 62,
+    "TestMedia_WithStream_PublishRtmpPlayHls_WithHlsCtx": 62,
+    "TestScenario_WithStream_PublishCameraDuration": 56,
+    "TestScenario_WithStream_PublishRtmpRecordMp4": 48,
+    "TestScenario_WithStream_PostProcessCpFile_RecordMp4": 48,
+    "TestScenario_WithStream_RecordWithGlobFiltersAllowed": 48,
+    "TestScenario_WithStream_CallbackOnRecordMp4": 48,
+    "TestMedia_WithStream_PublishRtmpPlayHls_SecretQuery": 42,
+    "TestScenario_WithStream_PublishCameraVideoOnly": 41,
+    "TestScenario_WithStream_PublishRtmpTranscodeDefault": 41,
+    "TestScenario_WithStream_RecordWithGlobFiltersDenied": 40,
+    "TestScenario_WithStream_PublishRtmpTranscodeStereo": 39,
+    "TestScenario_WithStream_PublishRtmpTranscodeFollow": 39,
+    "TestScenario_WithStream_PublishRtmpTranscodeMono": 39,
+    "TestScenario_WithStream_PublishVLiveServerFile": 38,
+    "TestScenario_WithStream_PublishCameraStreamUrl": 38,
+    "TestScenario_WithStream_PublishRtmpForwardPlatform": 36,
+    "TestMedia_WithStream_LiveRoomPublishStream": 35,
+    "TestMedia_WithStream_PublishRtmpPlayFlv_SecretQuery": 35,
+    "TestMedia_WithStream_PublishRtmpPlayFlv_SecretStream": 35,
+    "TestScenario_WithStream_PublishVliveStreamUrl": 35,
+    "TestScenario_WithStream_CallbackOnPublishSuccess": 35,
+    "TestMedia_WithStream_PublishSrtPlayFlv_SecretQuery": 24,
+    "TestScenario_WithStream_PublishRtmpForwardSlate": 21,
+    "TestScenario_WithStream_PublishRtmpForwardKeepalive": 11,
+    "TestSystem_WithStream_PublishRtmpKickoff": 8,
+    "TestMedia_WithStream_LiveRoomPublishInvalidStream": 1,
+    "TestScenario_WithStream_CallbackOnPublishFailed": 1,
+    "TestMedia_WithStream_LiveRoomPublishInvalidSecret": 1,
+    "TestMedia_WithStream_LiveRoomCreateQueryRemove": 1,
+    "TestOpenAI_WithStream_TranscriptASR": 1,
+    "TestOpenAI_WithStream_Transcript_ClearSubtitle": 1
+  }
+}
