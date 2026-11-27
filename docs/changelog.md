@@ -15,6 +15,19 @@ changelogkit export _site        # 匯出唯讀靜態站
 未安裝時用 `PYTHONPATH=<ChangeLogTools>/src python -m changelogkit …`。
 `--locale zh-TW|zh-CN|ja|en` 可切換 CLI／網頁語系。
 
+## Pages 上的變更歷史
+
+Pages workflow 會安裝固定版本的 changelogkit，並匯出到 `site/changelog/`；首頁「變更歷史」
+連到 `/changelog/`。本機預覽：
+
+```bash
+cd <oryx-repo>
+changelogkit --locale zh-TW export site/changelog --branch main
+python -m http.server -d site 8899
+```
+
+`site/changelog/` 是產物，已列入 `.gitignore`，不要提交。
+
 ## 發佈時自動帶入
 
 `scripts/bump-version.ps1 -Release -Notes "本次重點"` 會先呼叫 `changelogkit add` 追加一筆，

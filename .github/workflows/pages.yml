@@ -8,6 +8,8 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'docs/**'
+      - '.changelog.toml'
       - 'platform/version.go'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
@@ -28,12 +30,27 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # changelogkit 需要完整歷史列 commits 與 diff
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install changelogkit
+        run: python -m pip install "changelogkit==0.14.2"
       - name: Inject version from source
         run: |
           ver="$(bash scripts/version.sh)"
           echo "site version: $ver"
           sed -i "s/__ORYX_VERSION__/${ver}/g" site/index.html
           grep -c "$ver" site/index.html
+      - name: Export changelog
+        env:
+          # Actions 不會自動把 token 放進環境；workflow health 需要它。
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          changelogkit --locale zh-TW export site/changelog --branch main
+          test -f site/changelog/index.html
       - name: Configure Pages
         uses: actions/configure-pages@v6
       - name: Upload artifact

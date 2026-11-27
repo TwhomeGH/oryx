@@ -151,4 +151,7 @@ scripts/tools/local-deploy.ini
 # Local test artifacts (quality comparison screenshots)
 .tmp/
 
+# 由 changelogkit 在 Pages CI／本機預覽產生，不提交
+/site/changelog/
+
 test/oryx-test-linux
