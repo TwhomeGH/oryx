@@ -97,8 +97,11 @@ jobs:
           # UNTAGGED child manifests, which our cleanup workflow would delete,
           # breaking every tag pointing to the image index.
           provenance: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # An explicit scope makes the cache visible from EVERY ref (main, tags, PRs). Without it
+          # BuildKit scopes by ref, so a tag build (release) always started cold even minutes after a
+          # warm main build of the same Dockerfile.
+          cache-from: type=gha,scope=oryx-image
+          cache-to: type=gha,mode=max,scope=oryx-image
 
       - name: Verify Valkey runtime in the release image
         env:

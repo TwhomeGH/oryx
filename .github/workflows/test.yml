@@ -70,10 +70,28 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+      # buildx + a registry-backed layer cache: a plain `docker build` on a fresh runner recompiles
+      # the Go platform and rebuilds the UI from scratch every time (~minutes), while the inputs
+      # (vendor/, ui/package-lock.json, Dockerfile) rarely change between runs.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
       - name: Build image for platform
-        run: |
-          docker build -t platform:latest -f Dockerfile .
-          docker images
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          # Same build arg as the publish workflow so both share cache entries for the expensive
+          # stages (Go build, UI build).
+          build-args: |
+            ORYX_REVISION=${{ github.sha }}
+          tags: platform:latest
+          push: false
+          load: true
+          provenance: false
+          cache-from: type=gha,scope=oryx-image
+          cache-to: type=gha,mode=max,scope=oryx-image
+      - name: Show images
+        run: docker images
       - name: Verify Valkey runtime
         run: |
           docker run --rm --network none --entrypoint bash \
@@ -89,9 +107,23 @@ jobs:
             echo "::error::test input file too small (${sz} bytes), download likely failed"
             exit 1
           fi
+      # The ffmpeg tarball is ~50MB and unrelated to our code: cache it instead of re-downloading on
+      # every run. Bump the key suffix when the upstream "latest" build should be refreshed.
+      - name: Cache ffmpeg
+        uses: actions/cache@v5
+        with:
+          path: ~/ffmpeg-bin
+          key: ffmpeg-btbn-linux64-gpl-v1
       - name: Install tools
         run: |
-          curl -L https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz | tar xJ --strip-components=2 -C /usr/local/bin/ ffmpeg-master-latest-linux64-gpl/bin/ffmpeg ffmpeg-master-latest-linux64-gpl/bin/ffprobe
+          if [ ! -x "$HOME/ffmpeg-bin/ffmpeg" ]; then
+            mkdir -p "$HOME/ffmpeg-bin"
+            curl -L https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz \
+              | tar xJ --strip-components=2 -C "$HOME/ffmpeg-bin/" \
+                  ffmpeg-master-latest-linux64-gpl/bin/ffmpeg \
+                  ffmpeg-master-latest-linux64-gpl/bin/ffprobe
+          fi
+          sudo install -m 755 "$HOME/ffmpeg-bin/ffmpeg" "$HOME/ffmpeg-bin/ffprobe" /usr/local/bin/
           ffmpeg -version
       - name: Run test for platform image
         run: |
