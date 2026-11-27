@@ -2,7 +2,7 @@
 
 本專案的待辦與已完成事項。**單一入口**：計畫中的工作與已完成的工作都記在這裡，避免散落在 issue、對話或 commit 訊息裡。
 
-- 目前版本：`v5.22.15`（`platform/version.go`）；本機另有未發版提交，列於「已完成 → 最近」的 unreleased 列
+- 目前版本：`v5.22.16`（`platform/version.go`）；尚无未發版提交
 - 發版方式：`pwsh scripts/bump-version.ps1 -Release`（未給 `-Notes` 時自動以本批提交產生條目）
 - 本地建置／部署：`pwsh scripts/tools/local-deploy.ps1 -Deploy`（見 [docs/local-build.md](docs/local-build.md)）
 
@@ -39,6 +39,11 @@
 - [ ] 告警 Webhook（選配） — 目前只有站內歷史＋桌面通知；要接 Discord／Slack 需新增獨立的「告警 Webhook」欄位（不與 SRS callback 混用）
 - [x] 節目源音畫同步量測 — 對節目源維持一條長生命週期 ffprobe，每 30 秒結算「時鐘分歧（ms/分）」與「交貨偏移（ms）」；分歧 >100ms/分（≥2 樣本）或偏移 >200ms 發 `av-desync`；介面未滿 2 樣本前顯示「取樣中」
 - [x] 目標健康度細分 — 解析 fanout stderr 歸類平台端拒絕（auth／handshake／dns／timeout／connect／rejected）並計數；`auth`／`handshake` 首見即發 `platform-reject` 告警；precheck 失敗也歸類
+- [x] 來源時間軸偏快偵測 — `timelineRate` >1.05 持續 90 秒 → `source-timeline-fast` 事件＋warning 告警；媒體時鐘 >1.05× 時不採用被扭曲的速率探測（修掉無故重建節目源）
+- [x] 來源時間軸重縮放 — `auto`（預設）／`off`（僅告警）／`manual`（固定倍率）；節目源輸入加 `-itsscale`，只改時間戳、仍 `-c copy`；實測值做 EMA、偏離 >10% 才重新發佈；詳情頁顯示「生效中／監測中／關閉」
+- [x] 測試目標自動收尾 — TEST 目標重啟後不自動啟動、來源離線 2 分鐘自動停用，轉播頁紅框列出並可一鍵停用／忽略 30 分鐘
+- [x] 場次紀錄補齊（O3） — `actions=sessions` 增加節目源指令、節目源日誌、時間軸計畫與來源探測（解析度／fps／CFR／jitter／音訊 kbps＋取樣率）
+- [x] 原始來源留存（O5） — 設定可開「保留原始來源」，`-c copy` 錄到 `/data/forward-origin/`，保留 2 場、剩餘 <5GiB 自動跳過，`action=origin` 可列出
 - [ ] 每個目標獨立的結束畫面 — 目前結束畫面掛在共享節目源，任何目標結束都會讓所有目標看到同一段文字；真正做到「每目標不同」需放棄共用節目源（成本 ×N），屬架構取捨
 - [ ] 管線歷史延長保留 — Valkey 只保留 1 小時（720 筆 × 5s）；更長需寫 JSONL 或外部 TSDB
 - [x] 來源綁定可見化 — 「影片源」改為下拉（自動／活躍清單／手動預先綁定），排除各目標輸出與 `__forward_*`；狀態顯示 `boundSource`、`sourceMode`（auto／pinned）、`boundAt`，指定但未推流時顯示「等待來源上線」
@@ -119,6 +124,7 @@
 
 | 版本 | 內容 |
 | --- | --- |
+| v5.22.16 | 來源時間軸偏快偵測與重縮放（auto/off/manual）、測試目標自動收尾與頁面告警、場次紀錄補齊節目源指令與來源參數（O3）、原始來源留存（O5）、拒絕分類建置橫幅誤判修正、稀疏來源首格延遲修正 |
 | v5.22.15 | 轉播可靠性與可觀測性：節目源停滯保命、場次紀錄與 `tzdata`、告警歷史、交付延遲趨勢、節目源音畫同步量測、平台端拒絕分類、pushdiag 圖表保留 |
 | unreleased | 來源綁定可見化（`052dd1f`）、備援歸屬改為來源＋變更即重建（`68956c80`） |
 | unreleased | **轉播穩定性**：看門狗改判「媒體時間前進」（舊版看 progress 區塊永不觸發）、連續停滯改發備援畫面續播、輸出幀率改以實測（`r_frame_rate` 曾把 60fps 讀成 120fps）、場次紀錄改 supervisor + `WithoutCancel`、側錄失敗可見、`tzdata` 讓日誌時間＝本地時間（`61cd9e9`、`78176cb`、`d272f8f`） |
