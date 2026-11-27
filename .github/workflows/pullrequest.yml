@@ -9,7 +9,10 @@ on:
 
 concurrency:
   group: pullrequest-${{ github.ref }}
-  cancel-in-progress: true
+  # A PR author iterating quickly wants the newest run to supersede the old one. A push to main is
+  # usually a finished batch, so let the long suite finish and queue the next one instead of
+  # discarding tens of minutes of work.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   quiet-gate:
@@ -117,9 +120,21 @@ jobs:
           key: ${{ runner.os }}-go-build-${{ hashFiles('platform/go.sum', 'test/go.sum', 'releases/go.sum', 'platform/vendor/modules.txt', 'test/vendor/modules.txt') }}
           restore-keys: |
             ${{ runner.os }}-go-build-
+      - name: Cache ffmpeg
+        uses: actions/cache@v5
+        with:
+          path: ~/ffmpeg-bin
+          key: ffmpeg-btbn-linux64-gpl-v1
       - name: Install tools
         run: |
-          curl -L https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz | tar xJ --strip-components=2 -C /usr/local/bin/ ffmpeg-master-latest-linux64-gpl/bin/ffmpeg ffmpeg-master-latest-linux64-gpl/bin/ffprobe
+          if [ ! -x "$HOME/ffmpeg-bin/ffmpeg" ]; then
+            mkdir -p "$HOME/ffmpeg-bin"
+            curl -L https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz \
+              | tar xJ --strip-components=2 -C "$HOME/ffmpeg-bin/" \
+                  ffmpeg-master-latest-linux64-gpl/bin/ffmpeg \
+                  ffmpeg-master-latest-linux64-gpl/bin/ffprobe
+          fi
+          sudo install -m 755 "$HOME/ffmpeg-bin/ffmpeg" "$HOME/ffmpeg-bin/ffprobe" /usr/local/bin/
           ffmpeg -version
       - name: Test by jest and Go
         run: |
@@ -189,9 +204,21 @@ jobs:
             echo "::error::test input file too small (${sz} bytes), download likely failed"
             exit 1
           fi
+      - name: Cache ffmpeg
+        uses: actions/cache@v5
+        with:
+          path: ~/ffmpeg-bin
+          key: ffmpeg-btbn-linux64-gpl-v1
       - name: Install tools
         run: |
-          curl -L https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz | tar xJ --strip-components=2 -C /usr/local/bin/ ffmpeg-master-latest-linux64-gpl/bin/ffmpeg ffmpeg-master-latest-linux64-gpl/bin/ffprobe
+          if [ ! -x "$HOME/ffmpeg-bin/ffmpeg" ]; then
+            mkdir -p "$HOME/ffmpeg-bin"
+            curl -L https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz \
+              | tar xJ --strip-components=2 -C "$HOME/ffmpeg-bin/" \
+                  ffmpeg-master-latest-linux64-gpl/bin/ffmpeg \
+                  ffmpeg-master-latest-linux64-gpl/bin/ffprobe
+          fi
+          sudo install -m 755 "$HOME/ffmpeg-bin/ffmpeg" "$HOME/ffmpeg-bin/ffprobe" /usr/local/bin/
           ffmpeg -version
       - uses: actions/download-artifact@v7
         with:
@@ -271,9 +298,21 @@ jobs:
             echo "::error::test input file too small (${sz} bytes), download likely failed"
             exit 1
           fi
+      - name: Cache ffmpeg
+        uses: actions/cache@v5
+        with:
+          path: ~/ffmpeg-bin
+          key: ffmpeg-btbn-linux64-gpl-v1
       - name: Install tools
         run: |
-          curl -L https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz | tar xJ --strip-components=2 -C /usr/local/bin/ ffmpeg-master-latest-linux64-gpl/bin/ffmpeg ffmpeg-master-latest-linux64-gpl/bin/ffprobe
+          if [ ! -x "$HOME/ffmpeg-bin/ffmpeg" ]; then
+            mkdir -p "$HOME/ffmpeg-bin"
+            curl -L https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz \
+              | tar xJ --strip-components=2 -C "$HOME/ffmpeg-bin/" \
+                  ffmpeg-master-latest-linux64-gpl/bin/ffmpeg \
+                  ffmpeg-master-latest-linux64-gpl/bin/ffprobe
+          fi
+          sudo install -m 755 "$HOME/ffmpeg-bin/ffmpeg" "$HOME/ffmpeg-bin/ffprobe" /usr/local/bin/
           ffmpeg -version
       - uses: actions/download-artifact@v7
         with:
@@ -358,9 +397,21 @@ jobs:
             echo "::error::test input file too small (${sz} bytes), download likely failed"
             exit 1
           fi
+      - name: Cache ffmpeg
+        uses: actions/cache@v5
+        with:
+          path: ~/ffmpeg-bin
+          key: ffmpeg-btbn-linux64-gpl-v1
       - name: Install tools
         run: |
-          curl -L https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz | tar xJ --strip-components=2 -C /usr/local/bin/ ffmpeg-master-latest-linux64-gpl/bin/ffmpeg ffmpeg-master-latest-linux64-gpl/bin/ffprobe
+          if [ ! -x "$HOME/ffmpeg-bin/ffmpeg" ]; then
+            mkdir -p "$HOME/ffmpeg-bin"
+            curl -L https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz \
+              | tar xJ --strip-components=2 -C "$HOME/ffmpeg-bin/" \
+                  ffmpeg-master-latest-linux64-gpl/bin/ffmpeg \
+                  ffmpeg-master-latest-linux64-gpl/bin/ffprobe
+          fi
+          sudo install -m 755 "$HOME/ffmpeg-bin/ffmpeg" "$HOME/ffmpeg-bin/ffprobe" /usr/local/bin/
           ffmpeg -version
       - name: Start Nginx service
         run: |
@@ -457,9 +508,21 @@ jobs:
             echo "::error::test input file too small (${sz} bytes), download likely failed"
             exit 1
           fi
+      - name: Cache ffmpeg
+        uses: actions/cache@v5
+        with:
+          path: ~/ffmpeg-bin
+          key: ffmpeg-btbn-linux64-gpl-v1
       - name: Install tools
         run: |
-          curl -L https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz | tar xJ --strip-components=2 -C /usr/local/bin/ ffmpeg-master-latest-linux64-gpl/bin/ffmpeg ffmpeg-master-latest-linux64-gpl/bin/ffprobe
+          if [ ! -x "$HOME/ffmpeg-bin/ffmpeg" ]; then
+            mkdir -p "$HOME/ffmpeg-bin"
+            curl -L https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz \
+              | tar xJ --strip-components=2 -C "$HOME/ffmpeg-bin/" \
+                  ffmpeg-master-latest-linux64-gpl/bin/ffmpeg \
+                  ffmpeg-master-latest-linux64-gpl/bin/ffprobe
+          fi
+          sudo install -m 755 "$HOME/ffmpeg-bin/ffmpeg" "$HOME/ffmpeg-bin/ffprobe" /usr/local/bin/
           ffmpeg -version
       - name: Start Nginx service
         run: |

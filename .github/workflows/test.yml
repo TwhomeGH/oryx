@@ -8,7 +8,10 @@ on:
 
 concurrency:
   group: test-dev-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+  # Queue, do not cancel. One suite runs three full passes (HTTP, HTTPS, media) and the image tests
+  # around 45 minutes; a later push used to throw that work away mid-flight and restart from zero.
+  # GitHub keeps only the newest pending run in the group, so nothing is lost by waiting.
+  cancel-in-progress: false
 
 jobs:
   quiet-gate:
