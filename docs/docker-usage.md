@@ -40,7 +40,7 @@ docker run --restart always -d --name oryx \
   -v oryx-data:/data \
   -p 2022:2022 -p 2443:2443 -p 1935:1935 \
   -p 8000:8000/udp -p 10080:10080/udp \
-  ghcr.io/twhomegh/oryx:v5.15.20
+  ghcr.io/twhomegh/oryx:v5.22.16
 ```
 
 啟動後打開 <http://localhost:2022> 進入管理介面。
@@ -56,7 +56,7 @@ docker run --restart always -d --name oryx \
 ```yaml
 services:
   oryx:
-    image: ghcr.io/twhomegh/oryx:v5.15.20
+    image: ghcr.io/twhomegh/oryx:v5.22.16
     container_name: oryx
     restart: always
     volumes:
@@ -91,7 +91,7 @@ services:
 ```yaml
 services:
   oryx:
-    image: ghcr.io/twhomegh/oryx:v5.15.20
+    image: ghcr.io/twhomegh/oryx:v5.22.16
     environment:
       - SRS_TLS_SKIP_VERIFY=true    # 關閉 callback TLS 驗證（預設關閉）
 ```

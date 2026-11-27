@@ -34,7 +34,7 @@ Oryx 預設架構是「單容器全包」：Oryx 平台（Go）和 SRS 伺服器
 ```yaml
 services:
   oryx:
-    image: ghcr.io/twhomegh/oryx:v5.15.20
+    image: ghcr.io/twhomegh/oryx:v5.22.16
     container_name: oryx
     restart: always
     environment:

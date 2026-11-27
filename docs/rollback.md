@@ -65,11 +65,11 @@ curl -I http://localhost:882/mgmt/   # 或你的管理介面位址，應回 200
 
 ```bash
 # 事前保險（在某個已知正常的狀態做一次）
-docker pull ghcr.io/twhomegh/oryx:v5.15.20
-docker save -o oryx-v5.15.20.tar ghcr.io/twhomegh/oryx:v5.15.20
+docker pull ghcr.io/twhomegh/oryx:v5.22.16
+docker save -o oryx-v5.22.16.tar ghcr.io/twhomegh/oryx:v5.22.16
 
 # 緊急回退
-docker load -i oryx-v5.15.20.tar
+docker load -i oryx-v5.22.16.tar
 docker compose up -d --pull never   # --pull never 避免又去遠端拉新的
 ```
 

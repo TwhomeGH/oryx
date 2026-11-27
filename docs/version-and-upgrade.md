@@ -8,7 +8,7 @@
 
 | | Oryx 產品版本 | SRS 核心 |
 | --- | --- | --- |
-| 定義位置 | `platform/version.go` → `const version = "v5.15.20"` | **根目錄 `Dockerfile` 第 4 行** → `FROM ${ARCH}ossrs/srs:5 AS srs` |
+| 定義位置 | `platform/version.go` → `const version = "v5.22.16"` | **根目錄 `Dockerfile`** → `ARG SRS_IMAGE=ossrs/srs:7`，再由 `FROM ${SRS_IMAGE} AS srs` 使用 |
 | 變更方式 | 手動改（或用 `scripts/bump-version.ps1`） | 改基底映像標籤（或用工具 `-SrsCore` 參數） |
 | 消費點 | HTTP Header `Oryx/vX.Y.Z`、mgmt API 的 Version 欄位、UI 顯示、`./releases -v` | 容器內 `/usr/local/srs/objs/srs` 二進位本身 |
 | 映像標籤關係 | `ghcr.io/twhomegh/oryx:vX.Y.Z` 的版號來源 | 只影響包進映像裡的 SRS 引擎，不影響對外標籤 |
@@ -19,7 +19,7 @@
 
 ```bash
 # 方法一：看 Dockerfile（下次建置會用的版本）
-grep "AS srs" Dockerfile
+grep SRS_IMAGE Dockerfile
 
 # 方法二：問正在跑的容器
 docker exec oryx /usr/local/srs/objs/srs -v
@@ -35,7 +35,9 @@ docker exec oryx /usr/local/srs/objs/srs -v
 | --- | --- |
 | `ossrs/srs:5` | v5.0.213（上游原本預設） |
 | `ossrs/srs:6` | v6.0.191 |
-| `ossrs/srs:7` | v7.0.157（**本 fork 現狀預設**，2026-08 切換） |
+| `ossrs/srs:7` | v7.0.218（**本 fork 現狀預設**；`:7` 是浮動標籤，2026-11-27 實測） |
+
+> `:7` 會隨上游更新而移動；要固定版本請用 `-SrsCore` 指定精確標籤（例如 `-SrsCore v7.0.218`）。
 
 ### 升級步驟
 

@@ -60,6 +60,10 @@ Valkey 採 BSD，官方說明與 Redis OSS 7.2 及更早版本相容；可列為
 
 監控不能只讀 `redis_version`：Valkey 可能為相容性回報 Redis 7.2.4，應讀 `server_name`、`valkey_version` 顯示實際服務。不要先升級到 Redis 7.4/8 再假設可直接搬同一份 RDB 到 Valkey。[官方遷移與相容性說明](https://valkey.io/topics/migration/)。
 
+> **現況（2026-11-27）**：根目錄 `Dockerfile` 已改用 `ARG VALKEY_IMAGE=valkey/valkey:8.1.10`，
+> 透過 `scripts/tools/prepare-valkey-runtime.sh` 與 wrapper 取代 `redis-server`／`redis-cli`，
+> 下面第 1 節是當時（Redis 5 → Valkey）的調查紀錄，focal 基底仍是 `ossrs/oryx:focal-1`。
+
 ## 1. 現況與 Redis 8 歷史候選
 
 | 項目 | 已確認結果 |

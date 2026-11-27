@@ -2,7 +2,9 @@
 
 Oryx 是一體化、開箱即用的開源影片解決方案，支援直播與 WebRTC，可用於雲端或自架。
 
-> 本列表從上游 README 的 Features 拆出，持續維護。
+> 本列表從上游 README 的 Features 拆出，持續維護；它記錄的是**共同基礎**。本 fork 額外的能力
+> （轉播 program bus／備援、時間軸重縮放、診斷系統、API 文件、CI 分流等）見
+> [Fork 定位與贊助管道](fork-sponsorship.md) 第 4 節與 [TODO](../TODO.md)。
 
 ## 已實現功能
 
@@ -34,7 +36,7 @@ Oryx 是一體化、開箱即用的開源影片解決方案，支援直播與 We
 ## 規劃中功能
 
 - [ ] 限制串流時長以控制費用。
-- [ ] SRS 5.0 容器支援 GB28181。
+- [ ] SRS 容器支援 GB28181。
 - [ ] WebRTC 面對面聊天（見 [#2857](https://github.com/ossrs/srs/issues/2857)）。
 - [ ] WebRTC 視訊聊天室（見 [#2924](https://github.com/ossrs/srs/issues/2924)）。
 - [ ] 開發者工具組（見 [#2891](https://github.com/ossrs/srs/issues/2891)）。

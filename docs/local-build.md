@@ -50,7 +50,7 @@ docker build -t oryx:local .
 
 ```bash
 # 打包完成後，把本地映像掛上 compose 正在用的 tag
-docker tag oryx:local ghcr.io/twhomegh/oryx:v5.15.20
+docker tag oryx:local ghcr.io/twhomegh/oryx:v5.22.16
 
 # 重啟服務；--pull never 表示只用本地映像，不觸發遠端拉取
 docker compose up -d --pull never
@@ -86,7 +86,7 @@ BuildKit 會依輸入內容快取，UI 沒變的重複建置很快。
 本地建好的映像可以用檔案方式搬移：
 
 ```bash
-docker save -o oryx-local.tar ghcr.io/twhomegh/oryx:v5.15.20
+docker save -o oryx-local.tar ghcr.io/twhomegh/oryx:v5.22.16
 # 複製 tar 到目標機器後
 docker load -i oryx-local.tar
 ```
