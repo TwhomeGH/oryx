@@ -11,14 +11,15 @@
 #
 name: "CodeQL Security Scan"
 
+# No schedule on purpose: GitHub disables workflows on forks to stop inherited scheduled runs, and
+# that disable is what silently stopped every run (including image publishing) between 2026-11-09
+# and 2026-11-27. Push and pull_request give the same coverage for a fork that is actively developed.
 on:
   push:
     branches: [ "main" ]
   pull_request:
     # The branches below must be a subset of the branches above
     branches: [ "main" ]
-  schedule:
-    - cron: '31 3 * * 5'
 
 jobs:
   analyze:
