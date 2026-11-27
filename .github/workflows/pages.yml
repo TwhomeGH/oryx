@@ -1,8 +1,9 @@
 name: Deploy site to GitHub Pages
 
-# The repository's "Website" link points here. It is intentionally a static, dependency-free page:
-# the content is a positioning summary plus links back into docs/, so it cannot drift into a second
-# documentation copy. The version badge is injected from platform/version.go at deploy time.
+# The repository's "Website" link points here. One deployment serves two things:
+#   * the hand-written landing page (site/index.html) — positioning, quick start, feature highlights;
+#   * the changelogkit static site under /changelog/ — generated at deploy time, never committed.
+# The version badge is injected from platform/version.go, so it cannot go stale.
 on:
   push:
     branches: [main]
@@ -33,49 +34,32 @@ jobs:
         with:
           # changelogkit lists commits and diffs, which needs the full history.
           fetch-depth: 0
+
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      # The package is not on PyPI: resolve the newest tag each deploy so the site follows the tool.
-      # Set the repository variable CHANGELOGKIT_REF to pin a tag for reproducible builds.
+
+      # Pinned on purpose: the published site is a release artifact, so a tool upgrade should be a
+      # visible commit. Bump this together with a local `changelogkit export` check.
       - name: Install changelogkit
-        env:
-          CHANGELOGKIT_REF: ${{ vars.CHANGELOGKIT_REF }}
         run: |
-          ref="${CHANGELOGKIT_REF:-}"
-          if [ -z "$ref" ]; then
-            ref="$(git ls-remote --tags --refs https://github.com/TwhomeGH/ChangeLogKit.git \
-              | awk -F/ '{print $NF}' | grep -E '^v[0-9]+(\.[0-9]+)*$' | sort -V | tail -1)"
-          fi
-          echo "Installing changelogkit@$ref"
-          python -m pip install "git+https://github.com/TwhomeGH/ChangeLogKit.git@$ref"
+          python -m pip install "changelogkit==0.14.2"
           python -m changelogkit --version
-        with:
-          fetch-depth: 0 # changelogkit 需要完整歷史列 commits 與 diff
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - name: Install changelogkit
-        run: python -m pip install "changelogkit==0.14.2"
+
       - name: Inject version from source
         run: |
           ver="$(bash scripts/version.sh)"
           echo "site version: $ver"
           sed -i "s/__ORYX_VERSION__/${ver}/g" site/index.html
           grep -c "$ver" site/index.html
-      - name: Export changelog
-        env:
-          # Actions 不會自動把 token 放進環境；workflow health 需要它。
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          changelogkit --locale zh-TW export site/changelog --branch main
-          test -f site/changelog/index.html
-      # Generated, never committed (site/changelog/ is in .gitignore): built here and merged into
-      # the landing page's artifact, so the site has exactly one deployment and one navigation.
+
+      # Generated output stays out of git (site/changelog/ is ignored). Export to a temp dir first so
+      # a partial run can never replace a working subpage, then copy it into the artifact.
       - name: Export change history site
         env:
+          # Actions does not put the token in the environment automatically; the workflow health
+          # view needs it.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           out="$RUNNER_TEMP/changelog-site"
@@ -85,8 +69,10 @@ jobs:
           rm -rf site/changelog
           cp -r "$out" site/changelog
           echo "changelog pages: $(find site/changelog -name '*.html' | wc -l)"
+
       - name: Configure Pages
         uses: actions/configure-pages@v6
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
