@@ -157,7 +157,7 @@ Dockerfile 的基底映像標籤；但換完怎麼確認「Oryx 依賴的功能�
 
 | 觸發 | 產出映像 |
 | --- | --- |
-| push `main` | **開發**：`:sha-<commit>`（不可變，可回滾）、`:edge`（移動指標） |
+| push `main` | **開發**：`:sha-<commit>`（不可變，可回滾）、`:edge`（移動指標）；兩者都在該 commit 的 `Test Dev Environment` **通過後**才發佈 |
 | 打 `vX.Y.Z` tag | **正式**：`:vX.Y.Z`（不可變）、`:latest`（移動到本版） |
 
 - 只有「打 tag」才算發佈 → `:latest` 與版號 tag 才是**不可變的正式識別**，不會被一般 push 覆蓋。

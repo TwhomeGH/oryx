@@ -8,6 +8,11 @@ on:
     types: [completed]
   workflow_dispatch:
 
+# One pruner at a time: two concurrent runs would list the same versions and race on deletes.
+concurrency:
+  group: cleanup-ghcr
+  cancel-in-progress: false
+
 permissions:
   packages: write
   contents: read

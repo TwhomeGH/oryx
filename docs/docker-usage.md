@@ -12,9 +12,9 @@
 | 映像位置 | `ghcr.io/twhomegh/oryx` |
 | 版本標籤 | `:vX.Y.Z` 這類**正式版本**，只在打 `vX.Y.Z` tag 時產生，對應 `platform/version.go` 的 `const version`，**不可變** |
 | 浮動標籤 | `:latest` 指向**最近一次正式 release**（tag 觸發）；`:edge` 指向 main 最新開發建置 |
-| 自動建置 | push `main` → **開發**映像（`:sha-*`、`:edge`）；打 `v*` tag → **正式**映像（`:vX.Y.Z`、`:latest`）。由 `.github/workflows/docker-publish.yml` 執行 |
+| 自動建置 | push `main` → 先跑測試，**測試通過後**才建 **開發**映像（`:sha-*`、`:edge`）；打 `v*` tag → **正式**映像（`:vX.Y.Z`、`:latest`）。只改文件／工具腳本的提交不建映像。由 `.github/workflows/docker-publish.yml` 執行 |
 | 標籤策略 | `:vX.Y.Z` **不會被覆蓋**（release 專屬）；`:sha-xxxxxxx` 綁定 commit 不可變，供回退 |
-| 套件清理 | `.github/workflows/package-cleanup.yml` 每日刪除無標籤殘留；`sha-*` 建置滾動保留最近 20 個（`:latest`/`:v版號` 受保護永不刪） |
+| 套件清理 | `.github/workflows/package-cleanup.yml` 在每次發佈完成後刪除無標籤殘留；`sha-*` 建置滾動保留最近 20 個（`:latest`/`:v版號` 受保護永不刪）；清理一次只跑一個，避免兩個清運程序互踩 |
 | 支援架構 | 目前僅 `linux/amd64` |
 
 > 注意：官方的 `ossrs/oryx` 與本 fork 的映像互不相干。本 fork 的 release workflow 已停用，
@@ -122,7 +122,7 @@ powershell -File scripts\bump-version.ps1 -Release -Minor   # 或 -Release（pat
 ```
 
 它會更新 `platform/version.go`、`git commit`、`git tag vX.Y.Z`、push；**CI 收到 tag 後才發佈**
-`ghcr.io/twhomegh/oryx:vX.Y.Z` 與 `:latest`。單獨 push main **不會**產生版本映像（只出 `:sha-*`／`:edge`）。
+`ghcr.io/twhomegh/oryx:vX.Y.Z` 與 `:latest`。單獨 push main **不會**產生版本映像（只出 `:sha-*`／`:edge`），且開發映像要等該 commit 的 `Test Dev Environment` 成功後才發佈——紅燈的 commit 不會移動 `:edge`。
 
 > 前置檢查（需在 main、工作區乾淨、tag 不存在）與模型細節見
 > [版本體系與升級指南](version-and-upgrade.md) 第 3 節。

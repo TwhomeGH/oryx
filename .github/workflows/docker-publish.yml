@@ -8,22 +8,24 @@ name: Publish Docker Image (GHCR)
 #   * Tagging is done for you by `scripts/bump-version.ps1 -Release` (bump + commit + tag + push).
 
 on:
+  # Development images are built only AFTER the test workflow for that commit succeeded. Building on
+  # every push meant a red commit still moved :edge and produced a :sha image that no test had passed.
+  workflow_run:
+    workflows: ["Test Dev Environment"]
+    types: [completed]
+  # Release images still come straight from the tag: tagging is a deliberate act performed after
+  # local verification, and a broken tag is caught by the version/tag check before publishing.
   push:
-    branches:
-      - main
     tags:
       - 'v*'
-    # Doc/tooling-only changes do not need an image build. Tag pushes always build.
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'scripts/tools/**'
   workflow_dispatch:
 
-# Cancel a superseded main build to save CI; never cancel a release (tag) build.
+# Serialize publishes for a commit instead of cancelling: the release model promises an immutable
+# :sha-<commit> for every published main commit, and cancelling a superseded build silently broke
+# that promise. Only the newest pending run is kept.
 concurrency:
-  group: docker-publish-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+  group: docker-publish-${{ github.event.workflow_run.head_sha || github.ref }}
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
@@ -31,6 +33,11 @@ env:
 
 jobs:
   publish:
+    # workflow_run fires for every conclusion; only a successful test run on main may publish.
+    if: >
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -38,6 +45,24 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          # For workflow_run the checked-out ref is the default branch, so name the tested commit
+          # explicitly; otherwise we would build whatever main points at now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      # A docs/tooling-only commit does not need an image. Tags and manual runs always build.
+      - name: Does this commit need an image
+        id: changes
+        if: github.event_name == 'workflow_run'
+        run: |
+          files=$(git diff --name-only "${{ github.event.workflow_run.head_sha }}^" "${{ github.event.workflow_run.head_sha }}" || true)
+          echo "$files"
+          if [ -n "$files" ] && ! echo "$files" | grep -vqE '\.md$|^docs/|^scripts/tools/'; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::docs/tooling-only commit; no image published"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
 
       # Guard: a release tag must match platform/version.go, so an image is never mislabelled.
       - name: Verify version matches tag
@@ -52,9 +77,11 @@ jobs:
           echo "Release $ver"
 
       - name: Set up Docker Buildx
+        if: github.event_name != 'workflow_run' || steps.changes.outputs.build == 'true'
         uses: docker/setup-buildx-action@v4
 
       - name: Login to GHCR
+        if: github.event_name != 'workflow_run' || steps.changes.outputs.build == 'true'
         uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
@@ -62,13 +89,14 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract metadata (tags, labels)
+        if: github.event_name != 'workflow_run' || steps.changes.outputs.build == 'true'
         id: meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             # Immutable per-commit image (dev + rollback), e.g. sha-a1b2c3d.
-            type=sha,prefix=sha-
+            type=raw,value=sha-${{ github.event.workflow_run.head_sha || github.sha }}
             # Moving dev pointer on the default branch.
             type=raw,value=edge,enable={{is_default_branch}}
             # Release: the git tag (vX.Y.Z) and the moving :latest, only when tagging v*.
@@ -79,6 +107,7 @@ jobs:
       # (make -j build includes make -C ui), so no separate pre-build step is needed.
       # BuildKit caches the UI build by its inputs, keeping repeat builds fast.
       - name: Build Valkey image for validation
+        if: github.event_name != 'workflow_run' || steps.changes.outputs.build == 'true'
         id: build
         uses: docker/build-push-action@v7
         with:
@@ -104,6 +133,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=oryx-image
 
       - name: Verify Valkey runtime in the release image
+        if: github.event_name != 'workflow_run' || steps.changes.outputs.build == 'true'
         env:
           RELEASE_IMAGE: ${{ steps.build.outputs.imageid }}
         run: |
@@ -112,11 +142,13 @@ jobs:
             "$RELEASE_IMAGE" /test.sh
 
       - name: Prepare isolated Redis 5 migration test
+        if: github.event_name != 'workflow_run' || steps.changes.outputs.build == 'true'
         run: |
           docker pull redis:5.0.14
           docker pull golang:1.26
 
       - name: Verify Redis 5 to Valkey migration and rollback
+        if: github.event_name != 'workflow_run' || steps.changes.outputs.build == 'true'
         shell: pwsh
         env:
           RELEASE_IMAGE: ${{ steps.build.outputs.imageid }}
@@ -125,6 +157,7 @@ jobs:
 
       # Push the exact locally tested image, without rebuilding or re-resolving bases.
       - name: Push validated image tags
+        if: github.event_name != 'workflow_run' || steps.changes.outputs.build == 'true'
         env:
           RELEASE_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
