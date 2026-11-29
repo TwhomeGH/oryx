@@ -2534,8 +2534,12 @@ func handleMgmtUI(ctx context.Context, handler *http.ServeMux) {
 			r.URL.Path = "/"
 		}
 
-		// We should never cache the main page for react.
-		if !serveAsMainPage {
+		// We should never cache the main page for react: the app shell references hashed bundle
+		// names, so a cached shell keeps loading the old UI after a deploy (observed 2026-11-29).
+		// Assets keep the long cache because their names change with the content.
+		if serveAsMainPage {
+			w.Header().Set("Cache-Control", "no-cache, max-age=0")
+		} else {
 			w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%v", 365*24*3600))
 		}
 
