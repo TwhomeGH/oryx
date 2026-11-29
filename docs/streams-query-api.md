@@ -104,6 +104,32 @@ curl -s -X POST http://localhost:2022/terraform/v1/mgmt/streams/query \
 
 串流不存在時 `data.streams` 為空陣列 `[]`（HTTP 仍是 200）。
 
+### `uptime`：區分「本次連線」與「串流連續」
+
+SRS 的 `clients[].alive` 是**這條推流 TCP 連線**的秒數，推流端每次重連都從 0 起算。為了回答
+「這條流已經播多久」，回應另外提供 `uptime`，由平台的 `on_publish`／`on_unpublish` 事件推算：
+
+```json
+"uptime": [
+  {
+    "stream": "live/my-stream-01",
+    "live": true,
+    "sessionStartedAt": "2026-11-29T09:25:27+08:00",
+    "continuousSince": "2026-11-29T08:49:35+08:00",
+    "reconnects": 3
+  }
+]
+```
+
+| 欄位 | 意義 |
+| --- | --- |
+| `live` | 最新一筆事件是 `on_publish`；離線的串流不會出現在陣列中 |
+| `sessionStartedAt` | 目前這條連線的開始時間（等於 SRS `alive` 的起點） |
+| `continuousSince` | 連續播出的起點；60 秒內的重連視為同一場直播 |
+| `reconnects` | 這段連續時間內摺疊掉的重連次數 |
+
+只回報時間戳、不回報秒數，讓前端在兩次輪詢之間也能自行累加。
+
 ---
 
 ## 參數值從哪裡來？

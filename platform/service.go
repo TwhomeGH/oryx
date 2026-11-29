@@ -2078,12 +2078,18 @@ func handleMgmtStreamsQuery(ctx context.Context, handler *http.ServeMux) {
 			events := decodeEvents(SRS_STREAM_EVENTS)
 			viewerEvents := decodeEvents(SRS_STREAM_VIEWER_EVENTS)
 
+			// Stream uptime is derived from the same lifecycle events: SRS reports clients[].alive
+			// per TCP connection, which restarts on every republish, so the console cannot use it
+			// for "how long has this stream been up".
+			uptime := computeStreamUptime(events)
+
 			ohttp.WriteData(ctx, w, r, &struct {
 				Streams      []*SrsStream        `json:"streams"`
 				Events       []map[string]string `json:"events"`
 				ViewerEvents []map[string]string `json:"viewerEvents"`
+				Uptime       []*StreamUptime     `json:"uptime"`
 			}{
-				streamObjects, events, viewerEvents,
+				streamObjects, events, viewerEvents, uptime,
 			})
 			logger.Tf(ctx, "query streams ok, streams=%v", len(streamObjects))
 			return nil

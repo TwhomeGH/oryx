@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 //
 import React from "react";
-import {render, screen, waitFor} from "@testing-library/react";
+import {fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {describe, expect, it, vi, beforeEach} from "vitest";
 import SrsConsole, {SrsStreams, calcRedisRates, fmtBitrate, fmtBytes, fmtClock, fmtFixed, fmtFPSInterval, fmtFPSIntervalRange, fmtPercent, fmtSec, mergeFPSProbe} from "./SrsConsole";
 import axios from "axios";
@@ -139,5 +139,42 @@ describe("SrsConsole", () => {
     expect(r.hitRate).toBeCloseTo(75, 6);
     expect(r.hitCount).toBe(30);
     expect(r.missCount).toBe(10);
+  });
+});
+
+describe("SrsStreams uptime", () => {
+  // SRS clients[].alive restarts on every republish, so the console must show the continuous
+  // stream time from the platform's lifecycle events instead of only the current connection.
+  it("shows continuous stream time and folded reconnect count", async () => {
+    axios.get.mockImplementation((url) => {
+      if (url.includes("/vhosts/")) {
+        return Promise.resolve({data: {code: 0, vhosts: [{id: "__defaultVhost__", name: "__defaultVhost__"}]}});
+      }
+      if (url.includes("/streams/")) {
+        return Promise.resolve({data: {code: 0, streams: [{
+          id: "vid-1", name: "livestream", app: "live", vhost: "__defaultVhost__",
+          publish: {active: true, cid: "c1"}, video_frames: 100, audio_frames: 100,
+          recv_bytes: 1000, send_bytes: 100, kbps: {recv_30s: 0, send_30s: 0},
+        }]}});
+      }
+      if (url.includes("/clients/")) {
+        return Promise.resolve({data: {code: 0, clients: [{id: "c1", ip: "1.2.3.4", alive: 42}]}});
+      }
+      return Promise.resolve({data: {code: 0}});
+    });
+    const since = new Date(Date.now() - 3600 * 1000).toISOString();
+    axios.post.mockResolvedValue({data: {code: 0, data: {uptime: [{
+      stream: "live/livestream", live: true, sessionStartedAt: since, continuousSince: since, reconnects: 3,
+    }]}}});
+
+    render(<SrsStreams active handleError={() => {}} />);
+
+    fireEvent.click(await screen.findByText("console.detail"));
+
+    await waitFor(() => {
+      expect(screen.getByText(/console.streamFor/)).toBeTruthy();
+    });
+    expect(screen.getByText(/console.reconnectTimes/)).toBeTruthy();
+    expect(screen.getByText(/console.publishFor/)).toBeTruthy();
   });
 });

@@ -460,6 +460,9 @@ function SrsStreams({handleError, initialFps, active}) {
   const [clients, setClients] = React.useState([]);
   const [fps, setFps] = React.useState(initialFps || {});
   const [openId, setOpenId] = React.useState('');
+  // Continuous stream time comes from the platform's lifecycle events, because SRS clients[].alive
+  // restarts on every republish (a 1s reconnect would otherwise look like a brand new stream).
+  const [uptimes, setUptimes] = React.useState({});
   const streamsRef = React.useRef([]);
   // Tracks the last time each stream's video_frames counter advanced. A publisher can stay
   // connected while producing no frames at all (paused encoder, stalled app), which looks
@@ -488,6 +491,16 @@ function SrsStreams({handleError, initialFps, active}) {
         streamsRef.current = mapped;
         setStreams(mapped);
         setClients(cd.clients || []);
+
+        axios.post('/terraform/v1/mgmt/streams/query', {}, {headers: Token.loadBearerHeader()})
+          .then((res) => {
+            if (cancelled) return;
+            const map = {};
+            (res.data?.data?.uptime || []).forEach((u) => { map[u.stream] = u; });
+            setUptimes(map);
+          })
+          // Uptime is an enhancement: a failure must not break the stream table.
+          .catch(() => {});
 
         const now = Date.now();
         const seen = new Set();
@@ -710,7 +723,18 @@ function SrsStreams({handleError, initialFps, active}) {
                   <td colSpan={12} className="small">
                     <div className="d-flex flex-wrap gap-3 mb-2">
                       <span>{t('console.publisher')}: <b>{pub ? `${pub.ip} / ${pub.id}` : (s.publish?.cid || '—')}</b></span>
-                      <span>{t('console.publishFor')}: {pub ? fmtSec(pub.alive) : '—'}</span>
+                      <span title={t('console.publishForHint')}>{t('console.publishFor')}: {pub ? fmtSec(pub.alive) : '—'}</span>
+                      {(() => {
+                        const up = uptimes[`${s.app}/${s.name}`];
+                        if (!up?.continuousSince) return null;
+                        const sec = Math.max(0, (Date.now() - Date.parse(up.continuousSince)) / 1000);
+                        return (
+                          <span title={t('console.streamForHint')}>
+                            {t('console.streamFor')}: {fmtSec(sec)}
+                            {up.reconnects > 0 && `（${t('console.reconnectTimes', {count: up.reconnects})}）`}
+                          </span>
+                        );
+                      })()}
                       <span>{t('console.totalFrames')}: {s.frames ?? 0}（V {s.video_frames ?? 0} / A {s.audio_frames ?? 0}）</span>
                       <span>{t('console.traffic')}: ↓ {fmtBytes(s.recv_bytes)} / ↑ {fmtBytes(s.send_bytes)}</span>
                       {stallOf(s).noVideo >= 30 && <span className="text-warning">{t('console.noFrameFor', {count: stallOf(s).noVideo})}</span>}
