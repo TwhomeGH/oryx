@@ -117,6 +117,23 @@ describe('PushDiag GOP diagnostics', () => {
     expect(Array.from(w.state.keyGaps)).toEqual([2000, 100]);
   });
 
+  it('collapses back-to-back keyframes into one GOP boundary', () => {
+    loadPage();
+    // Measured live on 2026-11-29: three IDRs 16-17ms apart at every 2s boundary. Reporting the
+    // median of ALL gaps gave "GOP 中位數 0.02s" while the real interval was 2s.
+    const idr = () => new w.Uint8Array([0x17, 1, 0, 0, 0, 0, 0, 0, 1, 0x65]);
+    [0, 16, 33, 2000, 2016, 2033, 4000].forEach(ts => w.handleTag(9, ts, idr()));
+    expect(Array.from(w.state.keyGaps)).toEqual([2000, 2000]);
+    expect(Array.from(w.state.keyBursts)).toEqual([3, 3]);
+    expect(w.state.keyframes).toBe(7);
+
+    w.state.startTime = w.performance.now() - 15000;
+    w.state.videoTags = w.state.audioTags = 10;
+    w.renderHealth();
+    const text = w.document.getElementById('healthFlags').textContent;
+    expect(text).toContain('關鍵影格連續 3 幀／邊界');
+  });
+
   it('identifies retained maximum rather than claiming current GOP or overall health', () => {
     loadPage();
     w.state.startTime = w.performance.now() - 15000;

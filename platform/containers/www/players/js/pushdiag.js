@@ -100,6 +100,12 @@ var state = {
   keyframes: 0,
   lastKeyTs: null,
   keyGaps: [],
+  // Several IDRs can arrive back-to-back (measured 2026-11-29: three keyframes 16ms apart at every
+  // 2s boundary). Those are ONE GOP boundary, not three 0.02s GOPs, so the gap is only recorded when
+  // the burst ends; keyBursts keeps the per-boundary keyframe count.
+  keyBursts: [],
+  keyBurstRun: 1,
+  lastBoundaryTs: null,
   // DTS/PTS rollbacks are events, not values: they are plotted as marks on the shared timeline so
   // the exact moment is visible instead of only a running count.
   dtsMarks: [],
@@ -627,12 +633,32 @@ function handleTag(type, ts, data) {
       if (state.lastKeyTs !== null) {
         var gap = ts - state.lastKeyTs;
         if (gap > 0 && gap < 600000) {
-          state.keyGaps.push(gap);
-          state.keyGapTimes.push(elapsedSec());
-          retainKeyGaps(300);
+          if (gap < 100) {
+            // Same boundary: an encoder that emits several IDRs in a row must not be reported as a
+            // 0.02s GOP when its real interval is 2s.
+            state.keyBurstRun += 1;
+          } else {
+            if (state.keyBurstRun > 1) {
+              state.keyBursts.push(state.keyBurstRun);
+              if (state.keyBursts.length > 200) state.keyBursts.shift();
+            }
+            state.keyBurstRun = 1;
+            // GOP is measured boundary-start to boundary-start: a burst of IDRs at one boundary
+            // must not shorten the reported interval.
+            if (state.lastBoundaryTs !== null) {
+              var boundaryGap = ts - state.lastBoundaryTs;
+              if (boundaryGap > 0 && boundaryGap < 600000) {
+                state.keyGaps.push(boundaryGap);
+                state.keyGapTimes.push(elapsedSec());
+                retainKeyGaps(300);
+              }
+            }
+            state.lastBoundaryTs = ts;
+          }
         }
       }
       state.lastKeyTs = ts;
+      if (state.lastBoundaryTs === null) state.lastBoundaryTs = ts;
       row.frame = 'KEY';
       row.detail = '🔴 ' + (row.detail || '關鍵影格');
       // A keyframe that precedes any AVC sequence header cannot be decoded by a player.
@@ -923,6 +949,10 @@ function renderVideoCard() {
     rows.push(infoRow('GOP 中位數', (median(state.keyGaps) / 1000).toFixed(2) + 's'));
     rows.push(infoRow('GOP 最近一次', (state.keyGaps[state.keyGaps.length - 1] / 1000).toFixed(2) + 's'));
     rows.push(infoRow('GOP 最大', (Math.max.apply(null, state.keyGaps) / 1000).toFixed(2) + 's'));
+    var bursts = state.keyBursts.concat(state.keyBurstRun > 1 ? [state.keyBurstRun] : []);
+    if (bursts.length) {
+      rows.push(infoRow('關鍵影格群組', median(bursts) + ' 幀／邊界（' + bursts.length + ' 組）'));
+    }
   }
   el.innerHTML = rows.join('');
 }
@@ -977,6 +1007,10 @@ function renderHealth() {
       if (maxGap > 10000) flags.push(badge('badge-err', gopWindow + (maxGap / 1000).toFixed(1) + 's'));
       else if (maxGap > 5000) flags.push(badge('badge-warn', gopWindow + (maxGap / 1000).toFixed(1) + 's（偏大）'));
       else flags.push(badge('badge-ok', gopWindow + (maxGap / 1000).toFixed(1) + 's（≤5s）'));
+    var burstList = state.keyBursts.concat(state.keyBurstRun > 1 ? [state.keyBurstRun] : []);
+    if (burstList.length >= 2 && median(burstList) > 1.5) {
+      flags.push(badge('badge-warn', '關鍵影格連續 ' + median(burstList) + ' 幀／邊界'));
+    }
     }
 
     var kbps = state.bytes * 8 / 1024 / Math.max(elapsed, 0.001);
@@ -2188,6 +2222,9 @@ function resetState() {
   state.keyframes = 0;
   state.lastKeyTs = null;
   state.keyGaps = [];
+  state.keyBursts = [];
+  state.keyBurstRun = 1;
+  state.lastBoundaryTs = null;
   state.keyGapTimes = [];
   state.dtsMarks = [];
   state.driftSeries = [];
