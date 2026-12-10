@@ -7,11 +7,11 @@
 # vLive tests failed. Keeping the fixture here means every caller (serial job, media group, future
 # runner) gets the same prerequisites instead of re-deriving them.
 #
-# The media sample is pinned to an immutable upstream commit and verified by checksum. It used to be
-# downloaded from `develop`, and on 2026-11-30 upstream replaced it with a 854x480 Main profile clip,
-# which broke the vLive tests that assert the 768x320 High profile of this fixture. A moving ref is
-# not a fixture: pin the commit, pin the hash, and update both together with the assertions if the
-# sample ever has to change.
+# The media sample is VERSIONED IN THIS REPO (test/source.200kbps.768x320.flv), not downloaded from
+# ossrs/srs. This fork is an independent product line and must not break when upstream replaces its
+# demo file; on 2026-11-30 it did exactly that (854x480 Main), failing the vLive tests that assert the
+# 768x320 High profile. The bytes come from ossrs/srs at 55b4218a6ba7 (MIT) and are checked by sha256
+# so an accidental replacement is caught here instead of in a codec assertion.
 #
 # Idempotent; safe to call more than once.
 set -e
@@ -19,7 +19,6 @@ set -e
 script_dir=$(cd "$(dirname "$0")" && pwd)
 repo_root=$(cd "$script_dir/../.." && pwd)
 
-sample_url=${ORYX_TEST_SAMPLE_URL:-https://raw.githubusercontent.com/ossrs/srs/55b4218a6ba7f28950ba5df1897130f100fd6da0/doc/source.flv}
 sample_sha256=${ORYX_TEST_SAMPLE_SHA256:-4bcba9c69abade633de8db528d13e172e6154a0cb3405131d0d096a4f7a23e61}
 sample_path="$repo_root/test/source.200kbps.768x320.flv"
 
@@ -39,22 +38,17 @@ if [ "$want_fixture" != "1" ]; then
   exit 0
 fi
 
-current=""
-if [ -f "$sample_path" ]; then
-  current=$(sha256sum "$sample_path" | cut -d' ' -f1)
+if [ ! -f "$sample_path" ]; then
+  echo "::error::test fixture missing: $sample_path"
+  echo "It is tracked in git; restore it with: git checkout -- test/source.200kbps.768x320.flv"
+  exit 1
 fi
+current=$(sha256sum "$sample_path" | cut -d' ' -f1)
 if [ "$current" != "$sample_sha256" ]; then
-  echo "Downloading test fixture from the pinned commit."
-  curl --fail --location --output "$sample_path.part" "$sample_url"
-  current=$(sha256sum "$sample_path.part" | cut -d' ' -f1)
-  if [ "$current" != "$sample_sha256" ]; then
-    rm -f "$sample_path.part"
-    echo "::error::test fixture checksum mismatch: expected $sample_sha256 got $current"
-    echo "If the sample was intentionally updated, change ORYX_TEST_SAMPLE_SHA256, the pinned"
-    echo "commit in ORYX_TEST_SAMPLE_URL, and the codec assertions in test/*_test.go together."
-    exit 1
-  fi
-  mv "$sample_path.part" "$sample_path"
+  echo "::error::test fixture checksum mismatch: expected $sample_sha256 got $current"
+  echo "The fixture is versioned on purpose. If it was intentionally replaced, update"
+  echo "ORYX_TEST_SAMPLE_SHA256 here and the codec assertions in test/*_test.go together."
+  exit 1
 fi
 
 size=$(stat -c%s "$sample_path" 2>/dev/null || stat -f%z "$sample_path")

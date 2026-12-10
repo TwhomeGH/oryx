@@ -133,6 +133,8 @@ t.md
 /test/oryx.test
 __pycache__
 *.flv
+# 測試素材：唯一一份，版控在 repo 內（不由外部下載）
+!/test/source.200kbps.768x320.flv
 *.mp4
 *.ts
 
