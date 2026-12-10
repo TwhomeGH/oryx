@@ -771,16 +771,30 @@ function handleTag(type, ts, data) {
       row.detail = 'format=' + soundFormat;
     }
 
-    if (state.audioLastTs !== null && state.audioLastTs !== undefined && ts <= state.audioLastTs) {
-      state.audioRollbackCount = (state.audioRollbackCount || 0) + 1;
-      state.dtsMarks.push({ t: elapsedSec(), kind: 'audio', ts: ts, prev: state.audioLastTs });
-      retainByTime(state.dtsMarks, 300, 2000);
+    // Only a real audio frame carries a media timestamp. The ASC tag's timestamp is meaningless,
+    // so counting it made a republish (new ASC at ts=0) look like a PTS rollback.
+    var isAudioFrame = !(soundFormat === 10 && data.length >= 2 && aacPacketType === 0);
+    if (isAudioFrame && state.audioLastTs !== null && state.audioLastTs !== undefined) {
+      var audioDelta = ts - state.audioLastTs;
+      if (audioDelta <= -1000) {
+        // A new timeline (publisher reconnected): not a defect, and it must not stay in the
+        // warning count forever like the old single counter did.
+        state.audioRestartCount = (state.audioRestartCount || 0) + 1;
+      } else if (audioDelta <= -2) {
+        state.audioDisorderCount = (state.audioDisorderCount || 0) + 1;
+        state.lastAudioDisorder = { delta: audioDelta, at: elapsedSec(), ts: ts, prev: state.audioLastTs };
+        state.dtsMarks.push({ t: elapsedSec(), kind: 'audio', ts: ts, prev: state.audioLastTs });
+        retainByTime(state.dtsMarks, 300, 2000);
+      } else if (audioDelta <= 0) {
+        // Same millisecond: duplicate tag or millisecond rounding, not an audible defect.
+        state.audioMicroCount = (state.audioMicroCount || 0) + 1;
+      }
     }
-    if (aacPacketType !== 0) {
+    if (isAudioFrame) {
       state.audioTsHistory.push({ ts: ts, wall: performance.now() });
       if (state.audioTsHistory.length > 600) state.audioTsHistory.shift();
+      state.audioLastTs = ts;
     }
-    state.audioLastTs = ts;
     state.audioWall = performance.now();
     state.audioBlocks = state.audioBlocks || [];
     state.audioBlocks.push({
@@ -889,17 +903,19 @@ function recentMediaRates(kind) {
   if (anchor === null || anchor === undefined) return { rate: 0, sent: 0, ts: 0 };
   var h = hist.filter(function (x) { return x.ts >= anchor - 3000; });
   if (h.length < 3) return { rate: 0, sent: 0, ts: 0 };
-  var count = 0;
+  // Count only positive gaps: a duplicate tag in the same millisecond must not inflate the rate,
+  // which previously divided (frames-1) by the sum of the remaining gaps.
+  var sumGaps = 0, gapCount = 0;
   var lastTs = null;
   for (var i = 0; i < h.length; i++) {
     if (lastTs !== null) {
       var gap = h[i].ts - lastTs;
-      if (gap > 0) count += gap;
+      if (gap > 0) { sumGaps += gap; gapCount += 1; }
     }
     lastTs = h[i].ts;
   }
-  var rate = count > 0 ? (h.length - 1) / count * 1000 : 0;
-  return { rate: rate, sent: h.length - 1, ts: h[h.length - 1].ts };
+  var rate = sumGaps > 0 ? gapCount / sumGaps * 1000 : 0;
+  return { rate: rate, sent: gapCount, ts: h[h.length - 1].ts };
 }
 
 function audioFrameRate() {
@@ -908,17 +924,62 @@ function audioFrameRate() {
   return state.aacCfg.sampleRate / divisor;
 }
 
-// Audio bitrate over the last 5 seconds, from the same per-second buckets the bitrate chart uses.
+// Audio bitrate over the last 5 seconds (or as many seconds as exist), from the same per-second
+// buckets the bitrate chart uses. Returning the per-second spread makes "碼率穩定" measurable
+// instead of a claim: a fixed 5s divisor under-reported the first seconds of a stream.
 function recentAudioKbps() {
-  if (!state.startTime) return 0;
+  if (!state.startTime) return { mean: 0, min: 0, max: 0, sd: 0, samples: 0 };
   var cur = Math.floor((performance.now() - state.startTime) / 1000);
-  var bytes = 0;
-  var win = 5;
-  for (var s = Math.max(0, cur - win + 1); s <= cur; s++) {
+  var start = Math.max(0, cur - 4);
+  var series = [];
+  for (var s = start; s <= cur; s++) {
     var b = state.perSec.get(s);
-    if (b) bytes += b.audio;
+    series.push(b ? b.audio * 8 / 1024 : 0);
   }
-  return bytes > 0 ? Math.round(bytes * 8 / 1024 / win) : 0;
+  if (!series.length) return { mean: 0, min: 0, max: 0, sd: 0, samples: 0 };
+  var sum = 0, i;
+  for (i = 0; i < series.length; i++) sum += series[i];
+  var mean = sum / series.length;
+  var vsum = 0;
+  for (i = 0; i < series.length; i++) vsum += (series[i] - mean) * (series[i] - mean);
+  return {
+    mean: Math.round(mean),
+    min: Math.round(Math.min.apply(null, series)),
+    max: Math.round(Math.max.apply(null, series)),
+    sd: Math.sqrt(vsum / series.length),
+    samples: series.length,
+  };
+}
+
+// Audio tag interval distribution over the last 3 seconds of media time. The average rate hides a
+// gap: 46.9/s over 3s still passes with one 500ms hole. Drops are counted against 1.5x the frame
+// duration implied by the AAC sample rate.
+function audioIntervalStats(expectedFps) {
+  var h = state.audioTsHistory;
+  if (!h || h.length < 5) return null;
+  var anchor = state.audioLastTs;
+  var win = h.filter(function (x) { return x.ts >= anchor - 3000; });
+  if (win.length < 5) win = h.slice(-Math.min(h.length, 200));
+  if (win.length < 5) return null;
+  var gaps = [];
+  for (var i = 1; i < win.length; i++) {
+    var g = win[i].ts - win[i - 1].ts;
+    if (g > 0) gaps.push(g);
+  }
+  if (!gaps.length) return null;
+  var frameDur = expectedFps > 0 ? 1000 / expectedFps : 0;
+  var drops = 0, longGaps = 0;
+  for (i = 0; i < gaps.length; i++) {
+    if (frameDur > 0 && gaps[i] > frameDur * 1.5) drops++;
+    if (gaps[i] > 500) longGaps++;
+  }
+  gaps.sort(function (a, b) { return a - b; });
+  return {
+    median: gaps[Math.floor(gaps.length / 2)],
+    p95: gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * 0.95))],
+    max: gaps[gaps.length - 1],
+    drops: drops, longGaps: longGaps, count: gaps.length,
+  };
 }
 
 // ── 資訊卡 ──
@@ -1110,7 +1171,10 @@ function layerRow(layer, idx) {
       '<span class="diag-layer-toggle text-dim fs-12">' + (open ? '▾' : '▸') + '</span></div>' +
     '<div class="diag-layer-body' + (open ? '' : ' hidden') + '" id="' + detailId + '">' +
       '<span class="diag-layer-exp">預期</span> ' + esc(layer.expected) +
-      ' <span class="diag-layer-exp">→ 實際</span> ' + esc(layer.actual) + '</div>' +
+      ' <span class="diag-layer-exp">→ 實際</span> ' + esc(layer.actual) +
+      (layer.details && layer.details.length ? layer.details.map(function (line) {
+        return '<div class="diag-layer-detail fs-12 text-dim">' + esc(line) + '</div>';
+      }).join('') : '') + '</div>' +
     '</div>';
 }
 
@@ -1233,45 +1297,81 @@ function buildLayerDiag() {
   });
 
   // Layer: audio stream health. Format alone is not health: the tag rate must match the AAC frame
-  // duration implied by the sample rate, and the bitrate must be plausible. These checks used to
-  // live only as a global flag with no layer to point at.
+  // duration implied by the sample rate, the interval distribution must show no holes, and the
+  // bitrate must be plausible AND stable. A single averaged line could not tell those apart.
   var lAudioStatus = 'pending', lAudioActual = '尚未收到音訊封包';
+  var lAudioDetails = [];
   if (!state.aacCfg && state.audioTags > 0) {
     // Frames are arriving without a header: report what IS measurable (frame rate/bitrate) instead
     // of a permanent "waiting for ASC" state.
     var fallbackKbps = recentAudioKbps();
     lAudioStatus = 'warn';
     lAudioActual = '已收到 ' + state.audioTags + ' 個音訊 tag' +
-      (fallbackKbps > 0 ? '、約 ' + fallbackKbps + ' kbps' : '') +
+      (fallbackKbps.mean > 0 ? '、約 ' + fallbackKbps.mean + ' kbps' : '') +
       '；缺 ASC，無法判定取樣率與目標幀率（收到 ASC 後會自動恢復）';
   } else if (state.aacCfg) {
     var afr = audioFrameRate();
     var aRate = recentMediaRates('audio').rate;
-    var aKbps = recentAudioKbps();
+    var aBr = recentAudioKbps();
+    var ist = audioIntervalStats(afr);
     var notes = [];
     var st = 'ok';
-    if (afr > 0 && aRate > 0 && aRate / afr < 0.9) {
+    var rateDev = (afr > 0 && aRate > 0) ? (aRate / afr - 1) : 0;
+    // Symmetric tolerance: a rate far ABOVE the AAC frame rate is also wrong (duplicated tags),
+    // and the old check only caught a low rate.
+    if (afr > 0 && aRate > 0 && Math.abs(rateDev) > 0.10) {
       st = 'warn';
-      notes.push('幀率偏低');
+      notes.push('幀率偏差 ' + (rateDev > 0 ? '+' : '') + (rateDev * 100).toFixed(1) + '%');
     }
-    if (state.audioRollbackCount > 0) {
+    if (ist && ist.drops > 0) {
       st = 'warn';
-      notes.push('PTS 回退 ' + state.audioRollbackCount + ' 次');
+      notes.push('間隔 >1.5× 影格 ' + ist.drops + ' 次');
     }
-    if (aKbps > 0 && (aKbps < 16 || aKbps > 512)) {
+    if (state.audioDisorderCount > 0) {
+      st = 'warn';
+      var lastDisorder = state.lastAudioDisorder;
+      notes.push('PTS 亂序 ' + state.audioDisorderCount + ' 次' +
+        (lastDisorder ? '（最近 ' + lastDisorder.delta.toFixed(0) + 'ms）' : ''));
+    }
+    if (aBr.mean > 0 && (aBr.mean < 16 || aBr.mean > 512)) {
       if (st === 'ok') st = 'warn';
       notes.push('碼率異常');
     }
     lAudioStatus = st;
-    lAudioActual = (aRate > 0 ? aRate.toFixed(1) : '—') + ' 幀/秒（目標 ' + (afr > 0 ? afr.toFixed(1) : '—') + '）、' +
-      (aKbps > 0 ? aKbps + ' kbps' : '碼率 —') +
+    lAudioActual = (aRate > 0 ? aRate.toFixed(1) : '—') + ' 幀/秒（目標 ' + (afr > 0 ? afr.toFixed(1) : '—') +
+      (afr > 0 && aRate > 0 ? '，偏差 ' + (rateDev * 100).toFixed(1) + '%' : '') + '）、' +
+      (aBr.mean > 0 ? aBr.mean + ' kbps' : '碼率 —') +
       '、AOT=' + state.aacCfg.aot + ' ' + state.aacCfg.sampleRate + 'Hz ' + state.aacCfg.channels + 'ch' +
       (notes.length ? '；⚠ ' + notes.join('、') : '');
+
+    if (aBr.mean > 0) {
+      lAudioDetails.push(aBr.samples >= 2
+        ? '碼率近 ' + aBr.samples + ' 秒：' + aBr.min + '–' + aBr.max + ' kbps，σ ' + aBr.sd.toFixed(1)
+        : '碼率：只有 1 秒樣本，仍需累積');
+    }
+    if (ist) {
+      lAudioDetails.push('音訊間隔：中位 ' + ist.median.toFixed(1) + 'ms、p95 ' + ist.p95.toFixed(1) +
+        'ms、最大 ' + ist.max.toFixed(1) + 'ms（影格 ' + (1000 / afr).toFixed(1) + 'ms）' +
+        (ist.longGaps > 0 ? '，>500ms ' + ist.longGaps + ' 次' : ''));
+    } else {
+      lAudioDetails.push('音訊間隔：樣本不足（需累積 5 個間隔）');
+    }
+    if (state.audioRestartCount) {
+      lAudioDetails.push('時間戳重置 ' + state.audioRestartCount + ' 次（推流端重連，不列入警告）');
+    }
+    if (state.audioMicroCount) {
+      lAudioDetails.push('同毫秒重複 ' + state.audioMicroCount + ' 次（毫秒量化，不列入警告）');
+    }
+    if (state.audioDisorderCount && state.lastAudioDisorder) {
+      var lad = state.lastAudioDisorder;
+      lAudioDetails.push('最後亂序：' + lad.prev + ' → ' + lad.ts + 'ms（' + lad.delta.toFixed(0) +
+        'ms，於 ' + lad.at.toFixed(0) + 's）');
+    }
   }
   layers.push({
     name: '音訊串流', status: lAudioStatus,
-    expected: '音訊 tag 率 ≈ 取樣率/1024（48kHz → 46.9/秒），碼率穩定，PTS 單調遞增',
-    actual: lAudioActual,
+    expected: '音訊 tag 率 ≈ 取樣率/1024（48kHz → 46.9/秒，容許 ±10%），碼率穩定，PTS 單調遞增',
+    actual: lAudioActual, details: lAudioDetails,
   });
 
   // Layer 6: A/V sync, with the raw PTS of each stream and which side is ahead. "offset" is
@@ -1309,9 +1409,11 @@ function buildLayerDiag() {
   }
   var vPts = state.videoLastTs === null || state.videoLastTs === undefined ? '—' : state.videoLastTs + 'ms';
   var aPts = state.audioLastTs === null || state.audioLastTs === undefined ? '—' : state.audioLastTs + 'ms';
-  // Audio rollback: a non-increasing PTS on consecutive audio tags means the source timestamps
-  // went backwards, which a -c copy consumer cannot repair.
-  var rollback = state.audioRollbackCount ? '，音訊回退 ' + state.audioRollbackCount + ' 次' : '';
+  // Audio disorder is a real timestamp problem; a republish restart is a new timeline and is
+  // reported separately so it cannot keep the layer amber for the rest of the session.
+  var rollback = '';
+  if (state.audioDisorderCount) rollback += '，音訊亂序 ' + state.audioDisorderCount + ' 次';
+  if (state.audioRestartCount) rollback += '，音訊時間戳重置 ' + state.audioRestartCount + ' 次（重連）';
 
   // Clock drift rate in ppm: (drift ms / elapsed s) is a fraction; x1e6 gives parts-per-million.
   // A stable ~0 ppm is a healthy lock; a sustained non-zero ppm means the two clocks run at
@@ -2240,7 +2342,10 @@ function resetState() {
   state.perSec = new Map();
   state.packetSeries = [];
   state.syncSeries = [];
-    state.audioRollbackCount = 0;
+    state.audioRestartCount = 0;
+    state.audioDisorderCount = 0;
+    state.audioMicroCount = 0;
+    state.lastAudioDisorder = null;
     state.videoRollbackCount = 0;
     state.layerOpen = {};
     state.layerSeenBad = {};

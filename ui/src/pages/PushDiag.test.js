@@ -282,3 +282,73 @@ describe('PushDiag HLS compatibility', () => {
     expect(w.rtcState.running).toBe(false);
   });
 });
+
+describe('PushDiag audio diagnostics', () => {
+  // 48kHz AAC-LC stereo: AOT 2, frequency index 3, channel config 2 -> 0x11 0x90.
+  const ASC = [0xAF, 0, 0x11, 0x90];
+  const FRAME = [0xAF, 1, 1, 2, 3];
+  const feed = (ts, bytes) => w.handleTag(8, ts, new w.Uint8Array(bytes));
+  const audioLayer = () => w.buildLayerDiag().find(l => l.name === '音訊串流');
+
+  it('reads the AAC header and passes a normal 46.9/s stream', () => {
+    loadPage();
+    feed(0, ASC);
+    for (let i = 0; i < 10; i++) feed(100 + i * 21.333, FRAME);
+    const layer = audioLayer();
+    expect(layer.status).toBe('ok');
+    expect(layer.actual).toContain('AOT=2 48000Hz 2ch');
+    expect(layer.details.join(' ')).toContain('音訊間隔：中位');
+  });
+
+  it('treats a republish timestamp reset as a restart, not a PTS rollback', () => {
+    loadPage();
+    feed(0, ASC);
+    for (let i = 0; i < 10; i++) feed(50000 + i * 21.333, FRAME);
+    // A republished source sends a fresh ASC and restarts its timeline at zero.
+    feed(0, ASC);
+    for (let i = 0; i < 10; i++) feed(i * 21.333, FRAME);
+    expect(w.state.audioRestartCount).toBeGreaterThan(0);
+    expect(w.state.audioDisorderCount || 0).toBe(0);
+    const layer = audioLayer();
+    expect(layer.status).toBe('ok');
+    expect(layer.details.join(' ')).toContain('時間戳重置');
+  });
+
+  it('flags a real out-of-order PTS with its magnitude', () => {
+    loadPage();
+    feed(0, ASC);
+    feed(1000, FRAME);
+    feed(1021, FRAME);
+    feed(1000, FRAME);
+    const layer = audioLayer();
+    expect(w.state.audioDisorderCount).toBe(1);
+    expect(layer.status).toBe('warn');
+    expect(layer.actual).toContain('PTS 亂序 1 次');
+    expect(layer.details.join(' ')).toContain('最後亂序');
+  });
+
+  it('ignores a duplicate tag in the same millisecond', () => {
+    loadPage();
+    feed(0, ASC);
+    feed(1000, FRAME);
+    feed(1000, FRAME);
+    feed(1021, FRAME);
+    expect(w.state.audioMicroCount).toBe(1);
+    expect(w.state.audioDisorderCount || 0).toBe(0);
+    expect(audioLayer().status).toBe('ok');
+  });
+
+  it('warns when a gap breaks the frame interval even if the average looks right', () => {
+    loadPage();
+    feed(0, ASC);
+    // 46 frames over 3s minus one 500ms hole: the rate stays plausible, the hole does not.
+    let ts = 100;
+    for (let i = 0; i < 46; i++) {
+      feed(ts, FRAME);
+      ts += (i === 20 ? 600 : 21.333);
+    }
+    const layer = audioLayer();
+    expect(layer.status).toBe('warn');
+    expect(layer.details.join(' ')).toContain('>500ms');
+  });
+});
