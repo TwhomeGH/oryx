@@ -89,18 +89,6 @@ jobs:
           docker run --rm --network none --entrypoint bash \
             --mount "type=bind,source=$PWD/scripts/tools/test-kv-runtime.sh,target=/test.sh,readonly" \
             platform:latest /test.sh
-      - name: Download test file
-        run: |
-          curl --fail --location --output test/source.200kbps.768x320.flv \
-            https://raw.githubusercontent.com/ossrs/srs/develop/doc/source.flv
-          sz=$(stat -c%s test/source.200kbps.768x320.flv)
-          echo "test input file: ${sz} bytes"
-          if [ "$sz" -lt 1000000 ]; then
-            echo "::error::test input file too small (${sz} bytes), download likely failed"
-            exit 1
-          fi
-      # The ffmpeg tarball is ~50MB and unrelated to our code: cache it instead of re-downloading on
-      # every run. Bump the key suffix when the upstream "latest" build should be refreshed.
       - name: Cache ffmpeg
         uses: actions/cache@v5
         with:
@@ -180,15 +168,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
-      - name: Download test file
-        run: |
-          curl --fail --location --output test/source.200kbps.768x320.flv \
-            https://raw.githubusercontent.com/ossrs/srs/develop/doc/source.flv
-          sz=$(stat -c%s test/source.200kbps.768x320.flv)
-          if [ "$sz" -lt 1000000 ]; then
-            echo "::error::test input file too small (${sz} bytes), download likely failed"
-            exit 1
-          fi
       - name: Cache ffmpeg
         uses: actions/cache@v5
         with:
@@ -225,7 +204,7 @@ jobs:
           ./test/oryx.test -test.timeout=1h -test.failfast -test.v -endpoint http://localhost:2022 \
               -srs-log=true -wait-ready=true -init-password=true -init-self-signed-cert=true \
               -check-api-secret=true -test.run TestSystem_Empty &&
-          bash scripts/tools/prepare-test-env.sh &&
+          bash scripts/tools/prepare-test-env.sh --media &&
           # -test.shuffle=on: the groups exist to prove each media test owns its own state. If a
           # test only passes because another one ran first, a random order exposes it (the seed is
           # printed, so the failure is reproducible).
