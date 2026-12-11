@@ -658,7 +658,14 @@ func (v *ProgramBus) applyTimelineRescale(ctx context.Context) {
 	v.lock.Lock()
 	applied := v.rescaleFactor
 	fps, frame, media := v.metrics.FPS, v.metrics.Frame, v.metrics.MediaSeconds
+	sourceActive := v.sourceActive
 	v.lock.Unlock()
+
+	// Never decide while the source is offline: the measurement decays during the outage and a
+	// rebuild would cost a gap for a number that no longer describes the source.
+	if !sourceActive {
+		return
+	}
 
 	// A run that just (re)started has too little data: frame/media is still dominated by the warm-up
 	// burst, which is where the 0.52x readings and factor 1.92 came from.
