@@ -285,7 +285,10 @@ type ProgramBus struct {
 	rescaleMode           string
 	rescaleSince          time.Time
 	rescaleCandidateSince time.Time
-	rescaleMeasuredEMA    float64
+	// rescaleNormalSince tracks how long the measurement has looked normal, so a revert also
+	// needs the sustained window instead of reacting to one healthy sample.
+	rescaleNormalSince time.Time
+	rescaleMeasuredEMA float64
 
 	// Measured program A/V offset samples (the last few, to compute a trend).
 	avSamples []avOffsetSample
@@ -657,6 +660,12 @@ func (v *ProgramBus) applyTimelineRescale(ctx context.Context) {
 	fps, frame, media := v.metrics.FPS, v.metrics.Frame, v.metrics.MediaSeconds
 	v.lock.Unlock()
 
+	// A run that just (re)started has too little data: frame/media is still dominated by the warm-up
+	// burst, which is where the 0.52x readings and factor 1.92 came from.
+	if frame < 300 || media < 10 {
+		return
+	}
+
 	outRate := 0.0
 	if fps > 0 && frame > 0 && media > 0 {
 		outRate = fps / (float64(frame) / media)
@@ -682,31 +691,39 @@ func (v *ProgramBus) applyTimelineRescale(ctx context.Context) {
 		v.lock.Unlock()
 	}
 
-	// Auto needs a sustained deviation: one 30s sample is noise, and acting on it would republish
-	// (a short downstream gap) for nothing.
+	// Both directions need the sustained window: acting on one 30s sample republished the program
+	// every 30-90 seconds during the 2026-12-11 incident (0.52x -> 1.92x -> off -> 1.13x).
 	v.lock.Lock()
 	if mode == "" || mode == "auto" {
-		if sourceRate > 0 && timelineRescaleDeviation(sourceRate) > timelineRescaleTolerance {
+		deviation := sourceRate > 0 && timelineRescaleDeviation(sourceRate) > timelineRescaleTolerance
+		if deviation {
 			if v.rescaleCandidateSince.IsZero() {
 				v.rescaleCandidateSince = time.Now()
 			}
-		} else {
+			v.rescaleNormalSince = time.Time{}
+		} else if sourceRate > 0 {
+			if v.rescaleNormalSince.IsZero() {
+				v.rescaleNormalSince = time.Now()
+			}
 			v.rescaleCandidateSince = time.Time{}
 		}
 	} else {
 		v.rescaleCandidateSince = time.Time{}
+		v.rescaleNormalSince = time.Time{}
 	}
-	sustained := !v.rescaleCandidateSince.IsZero() &&
-		time.Since(v.rescaleCandidateSince) >= time.Duration(timelineRescaleSustained)*time.Millisecond
+	deviateFor := time.Duration(0)
+	if !v.rescaleCandidateSince.IsZero() {
+		deviateFor = time.Since(v.rescaleCandidateSince)
+	}
+	normalFor := time.Duration(0)
+	if !v.rescaleNormalSince.IsZero() {
+		normalFor = time.Since(v.rescaleNormalSince)
+	}
 	v.rescaleMode = mode
 	v.rescaleSourceRate = sourceRate
 	v.lock.Unlock()
 
-	measured := sourceRate
-	if (mode == "" || mode == "auto") && !sustained {
-		measured = 0 // not confirmed yet: keep the current state, do not act
-	}
-	target := timelineRescaleTarget(mode, measured, conf.TimelineRescaleRate)
+	target := timelineRescaleDecision(mode, applied, sourceRate, conf.TimelineRescaleRate, deviateFor, normalFor)
 	if !timelineRescaleChanged(applied, target) {
 		return
 	}

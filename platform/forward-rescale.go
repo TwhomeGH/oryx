@@ -1,5 +1,7 @@
 package main
 
+import "time"
+
 // Timeline rescaling. The source's timestamps can run faster (or slower) than the wall clock while
 // the frames themselves arrive in real time - measured live on 2026-11-26: 58fps of frames whose
 // timestamps advanced 45fps of media per second (1.29x). A `-c copy` relay forwards that faithfully,
@@ -19,6 +21,10 @@ const (
 	// configuration is wrong and rescaling would do more harm than good.
 	timelineRescaleMin = 0.5
 	timelineRescaleMax = 2.0
+	// Auto mode only corrects a FAST source. A measured rate below 1.0 means media time advances
+	// slower than the wall clock (stalls, gaps, or a corrupt sample), and rescaling that would slow
+	// the timeline further; the 2026-12-11 incident produced factor 1.92 from a 0.52 reading.
+	timelineRescaleAutoMax = 1.6
 )
 
 // timelineRescaleTarget returns the timestamp factor to apply (1 means none). A zero result means
@@ -35,8 +41,9 @@ func timelineRescaleTarget(mode string, measured, manual float64) float64 {
 		}
 		return 0
 	case "auto":
-		if measured >= timelineRescaleMin && measured <= timelineRescaleMax &&
-			timelineRescaleDeviation(measured) > timelineRescaleTolerance {
+		// Fast only, and within the plausible range: a reading outside [1.05, 1.6] is measurement
+		// noise or a stalled source, not something a timestamp rewrite can fix.
+		if measured > 1+timelineRescaleTolerance && measured <= timelineRescaleAutoMax {
 			return 1 / measured
 		}
 		return 0
@@ -72,4 +79,34 @@ func timelineRescaleChanged(applied, target float64) bool {
 	// 10% is deliberate: the source-rate measurement carries a few percent of noise (frames vs
 	// media seconds), and a 2% threshold republished every 30s during the first live test.
 	return d/applied > 0.10
+}
+
+
+// timelineRescaleDecision returns the factor to keep or apply, given how long the measurement has
+// been deviating (fast) or normal. Both directions require the sustained window: the previous code
+// reverted to "no scaling" the moment one sample looked normal, which republished the program every
+// 30-90 seconds and produced the 0.52x -> 1.92x oscillation observed on 2026-12-11.
+func timelineRescaleDecision(mode string, applied, sourceRate, manual float64,
+	deviateFor, normalFor time.Duration) (target float64) {
+	if mode == "" {
+		mode = "auto"
+	}
+	if mode == "manual" {
+		return timelineRescaleTarget(mode, sourceRate, manual)
+	}
+	if mode != "auto" || sourceRate <= 0 {
+		return applied
+	}
+
+	sustained := time.Duration(timelineRescaleSustained) * time.Millisecond
+	if timelineRescaleDeviation(sourceRate) > timelineRescaleTolerance {
+		if deviateFor >= sustained {
+			return timelineRescaleTarget("auto", sourceRate, 0)
+		}
+		return applied
+	}
+	if normalFor >= sustained {
+		return 0
+	}
+	return applied
 }

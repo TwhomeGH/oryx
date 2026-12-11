@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 	"testing"
+	"time"
 )
 
 // TestTimelineRescaleTarget pins the rescale rule. Each case corresponds to a real decision:
@@ -18,7 +19,9 @@ func TestTimelineRescaleTarget(t *testing.T) {
 	}{
 		{"auto corrects the live 1.29x", "auto", 1.29, 0, 1 / 1.29},
 		{"auto ignores 3% noise", "auto", 1.03, 0, 0},
-		{"auto corrects a slow source", "auto", 0.80, 0, 1.25},
+		{"auto ignores a slow reading (stall, not a fast source)", "auto", 0.80, 0, 0},
+		{"auto refuses an implausible fast reading", "auto", 1.90, 0, 0},
+		{"auto corrects 1.30x", "auto", 1.30, 0, 1 / 1.30},
 		{"auto needs a measurement", "auto", 0, 0, 0},
 		{"off never acts", "off", 1.29, 0, 0},
 		{"manual applies the configured factor", "manual", 0, 1.29, 1 / 1.29},
@@ -50,6 +53,32 @@ func TestTimelineRescaleChanged(t *testing.T) {
 	for _, c := range cases {
 		if got := timelineRescaleChanged(c.applied, c.target); got != c.want {
 			t.Errorf("changed(%v, %v)=%v, want %v", c.applied, c.target, got, c.want)
+		}
+	}
+}
+
+// TestTimelineRescaleDecision pins the two-direction sustained rule: a change (apply or revert) needs
+// the sustained window, and one fresh sample must not republish the program.
+func TestTimelineRescaleDecision(t *testing.T) {
+	sustained := time.Duration(timelineRescaleSustained) * time.Millisecond
+	cases := []struct {
+		name                    string
+		mode                    string
+		applied, source, manual float64
+		deviateFor, normalFor   time.Duration
+		want                    float64
+	}{
+		{"deviating but not sustained keeps the current state", "auto", 0, 1.30, 0, 30 * time.Second, 0, 0},
+		{"sustained fast applies the factor", "auto", 0, 1.30, 0, sustained, 0, 1 / 1.30},
+		{"normal but not sustained keeps the applied factor", "auto", 0.78, 1.00, 0, 0, 30 * time.Second, 0.78},
+		{"sustained normal reverts", "auto", 0.78, 1.00, 0, 0, sustained, 0},
+		{"off ignores the measurement", "off", 0, 1.30, 0, sustained, 0, 0},
+		{"manual applies immediately", "manual", 0, 0, 1.25, 0, 0, 1 / 1.25},
+	}
+	for _, c := range cases {
+		got := timelineRescaleDecision(c.mode, c.applied, c.source, c.manual, c.deviateFor, c.normalFor)
+		if math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("%v: decision=%v, want %v", c.name, got, c.want)
 		}
 	}
 }
