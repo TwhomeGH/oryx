@@ -1594,7 +1594,9 @@ function SrsDiagnostics({handleError}) {
               <tr><td className="text-muted">{t('console.buildRevision')}</td>
                 <td><code>{versions.revision || '—'}</code></td></tr>
               <tr><td className="text-muted">{t('console.buildBuildTime')}</td>
-                <td>{versions.buildTime || '—'}</td></tr>
+                <td>{versions.buildTime
+                  ? <span title={versions.buildTime}>{new Date(versions.buildTime).toLocaleString()}</span>
+                  : '—'}</td></tr>
               <tr><td className="text-muted">{t('console.buildStarted')}</td>
                 <td>{versions.startedAt} <span className="text-muted">（{uptimeText(versions.uptimeSec)}）</span></td></tr>
               <tr><td className="text-muted">{t('console.buildRuntime')}</td>
@@ -1603,7 +1605,7 @@ function SrsDiagnostics({handleError}) {
                 <td>{versions.timezone || '—'}</td></tr>
               <tr><td className="text-muted">{t('console.buildSrs')}</td>
                 <td>{versions.srsVersion || '—'}{versions.srsSource && versions.srsSource !== 'upstream' ? ` (${versions.srsSource})` : ''}
-                  {versions.srsImage && <span className="text-muted small ms-2">{versions.srsImage}</span>}</td></tr>
+                  {versions.srsImage && <span className="text-muted small"> · {versions.srsImage}</span>}</td></tr>
             </tbody>
           </Table>}
         </Accordion.Body>
