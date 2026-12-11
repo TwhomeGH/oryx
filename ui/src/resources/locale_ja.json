@@ -702,6 +702,8 @@
       "screenLive": "ライブ",
       "screenEndCountdown": "終了画面 · あと {{sec}} 秒で停止（取り消せば継続）",
       "alertKind": {
+        "timeline-rescale": "タイムライン再スケール（番組源を再構築）",
+        "timeline-rescale-storm": "タイムライン再スケールが頻繁",
         "source-outage": "ソース中断",
         "source-recovered": "ソース復旧",
         "degraded": "連続失敗（縮退）",

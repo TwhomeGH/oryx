@@ -73,6 +73,8 @@ func TestTimelineRescaleDecision(t *testing.T) {
 		{"sustained fast applies the factor", "auto", 0, 1.30, 0, sustained, 0, 1 / 1.30},
 		{"normal but not sustained keeps the applied factor", "auto", 0.78, 1.00, 0, 0, 30 * time.Second, 0.78},
 		{"sustained normal reverts", "auto", 0.78, 1.00, 0, 0, sustained, 0},
+		{"3.5% deviation holds the applied factor (hysteresis)", "auto", 0.78, 1.035, 0, 0, sustained, 0.78},
+		{"1.5% deviation with sustained window reverts", "auto", 0.78, 1.015, 0, 0, sustained, 0},
 		{"off ignores the measurement", "off", 0, 1.30, 0, sustained, 0, 0},
 		{"manual applies immediately", "manual", 0, 0, 1.25, 0, 0, 1 / 1.25},
 	}

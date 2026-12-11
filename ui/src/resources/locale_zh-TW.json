@@ -963,6 +963,8 @@
       "screenLive": "直播中",
       "screenEndCountdown": "結束畫面 · {{sec}} 秒後停止（取消可續播）",
       "alertKind": {
+        "timeline-rescale": "時間軸重縮放（重建節目源）",
+        "timeline-rescale-storm": "時間軸重縮放過於頻繁",
         "source-outage": "來源中斷",
         "source-recovered": "來源恢復",
         "degraded": "連續失敗（降級）",

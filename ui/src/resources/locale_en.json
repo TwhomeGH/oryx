@@ -238,6 +238,8 @@
       "screenLive": "live",
       "screenEndCountdown": "end screen · stops in {{sec}}s (cancel to stay live)",
       "alertKind": {
+        "timeline-rescale": "timeline rescale (program rebuilt)",
+        "timeline-rescale-storm": "timeline rescale too frequent",
         "source-outage": "source outage",
         "source-recovered": "source recovered",
         "degraded": "degraded",

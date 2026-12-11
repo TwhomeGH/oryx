@@ -288,6 +288,8 @@ type ProgramBus struct {
 	// rescaleNormalSince tracks how long the measurement has looked normal, so a revert also
 	// needs the sustained window instead of reacting to one healthy sample.
 	rescaleNormalSince time.Time
+	// rescaleAlertTimes holds recent rescale changes to detect frequent rebuilds.
+	rescaleAlertTimes []time.Time
 	rescaleMeasuredEMA float64
 
 	// Measured program A/V offset samples (the last few, to compute a trend).
@@ -708,11 +710,15 @@ func (v *ProgramBus) applyTimelineRescale(ctx context.Context) {
 				v.rescaleCandidateSince = time.Now()
 			}
 			v.rescaleNormalSince = time.Time{}
-		} else if sourceRate > 0 {
+		} else if sourceRate > 0 && timelineRescaleDeviation(sourceRate) <= timelineRescaleRevertTolerance {
+			// Only a genuinely normal rate may start the revert timer; 2-5% holds the current state.
 			if v.rescaleNormalSince.IsZero() {
 				v.rescaleNormalSince = time.Now()
 			}
 			v.rescaleCandidateSince = time.Time{}
+		} else {
+			v.rescaleCandidateSince = time.Time{}
+			v.rescaleNormalSince = time.Time{}
 		}
 	} else {
 		v.rescaleCandidateSince = time.Time{}
@@ -751,6 +757,7 @@ func (v *ProgramBus) applyTimelineRescale(ctx context.Context) {
 	}
 	v.lock.Unlock()
 	logger.Tf(ctx, "forward program timeline rescale applied=%.4f source=%.3f mode=%v", target, sourceRate, mode)
+	v.raiseRescaleAlert(ctx, applied, target, sourceRate, mode)
 
 	current := v.currentMode()
 	if current == "" || current == programModeIdle {
@@ -759,6 +766,47 @@ func (v *ProgramBus) applyTimelineRescale(ctx context.Context) {
 	if err := v.switchPublisher(ctx, current); err != nil {
 		logger.Wf(ctx, "forward program rebuild after rescale err %+v", err)
 	}
+}
+
+// raiseRescaleAlert records a rescale rebuild in the alert history: applying or reverting the factor
+// republishes the program, which costs the downstream a short gap, so it must not be visible only in
+// the event timeline. Three changes within 30 minutes is treated as a storm.
+func (v *ProgramBus) raiseRescaleAlert(ctx context.Context, applied, target, sourceRate float64, mode string) {
+	if rdb == nil {
+		return
+	}
+
+	now := time.Now()
+	v.lock.Lock()
+	keep := v.rescaleAlertTimes[:0]
+	for _, at := range v.rescaleAlertTimes {
+		if now.Sub(at) <= 30*time.Minute {
+			keep = append(keep, at)
+		}
+	}
+	keep = append(keep, now)
+	v.rescaleAlertTimes = keep
+	count := len(keep)
+	app, stream := v.programApp, v.programStream
+	v.lock.Unlock()
+
+	label := fmt.Sprintf("節目源 %v/%v", app, stream)
+	platform := fmt.Sprintf("program:%v/%v", app, stream)
+	kind, severity := "timeline-rescale", "info"
+	message := fmt.Sprintf("來源時間軸 %.2fx：時間戳縮放 ×%.3f（重建節目源，下游短暫中斷）", sourceRate, target)
+	if target == 0 {
+		message = fmt.Sprintf("來源時間軸恢復正常（%.2fx）：取消時間戳縮放（重建節目源）", sourceRate)
+	}
+	if count >= 3 {
+		kind, severity = "timeline-rescale-storm", "warning"
+		message = fmt.Sprintf("30 分鐘內重縮放 %d 次（最近：來源 %.2fx → ×%.3f），節目源反覆重建", count, sourceRate, target)
+	}
+
+	alertCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	emitForwardAlert(alertCtx, ForwardAlert{
+		Platform: platform, Label: label, Kind: kind, Severity: severity, Message: message,
+	})
 }
 
 // modeLabel keeps the event text readable without translating the stored value.

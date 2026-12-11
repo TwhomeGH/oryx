@@ -19,6 +19,10 @@ const (
 	timelineRescaleSustained = 90 * 1000 // milliseconds, kept numeric so the rule stays testable
 	// timelineRescaleMin/Max bound the plausible multiple; outside this range the measurement or the
 	// configuration is wrong and rescaling would do more harm than good.
+	// timelineRescaleRevertTolerance is tighter than the apply tolerance on purpose: a source
+	// hovering around 1.05x would otherwise apply at >5% and revert at <=5%, republishing every
+	// few minutes. Inside 2-5% the current state is held.
+	timelineRescaleRevertTolerance = 0.02
 	timelineRescaleMin = 0.5
 	timelineRescaleMax = 2.0
 	// Auto mode only corrects a FAST source. A measured rate below 1.0 means media time advances
@@ -106,7 +110,7 @@ func timelineRescaleDecision(mode string, applied, sourceRate, manual float64,
 		}
 		return applied
 	}
-	if normalFor >= sustained {
+	if timelineRescaleDeviation(sourceRate) <= timelineRescaleRevertTolerance && normalFor >= sustained {
 		return 0
 	}
 	return applied
