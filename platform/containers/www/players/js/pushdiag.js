@@ -936,9 +936,9 @@ function recentAudioKbps() {
     var b = state.perSec.get(s);
     series.push(b ? b.audio * 8 / 1024 : 0);
   }
-  if (!series.length) return { mean: 0, min: 0, max: 0, sd: 0, samples: 0 };
-  var sum = 0, i;
-  for (i = 0; i < series.length; i++) sum += series[i];
+  if (!series.length) return { mean: 0, min: 0, max: 0, sd: 0, samples: 0, zeros: 0 };
+  var sum = 0, i, zeros = 0;
+  for (i = 0; i < series.length; i++) { sum += series[i]; if (series[i] === 0) zeros++; }
   var mean = sum / series.length;
   var vsum = 0;
   for (i = 0; i < series.length; i++) vsum += (series[i] - mean) * (series[i] - mean);
@@ -948,6 +948,7 @@ function recentAudioKbps() {
     max: Math.round(Math.max.apply(null, series)),
     sd: Math.sqrt(vsum / series.length),
     samples: series.length,
+    zeros: zeros,
   };
 }
 
@@ -1026,8 +1027,50 @@ function renderAudioCard() {
     rows.push(infoRow('AOT', AOT_NAMES[state.aacCfg.aot] || state.aacCfg.aot));
     rows.push(infoRow('取樣率', state.aacCfg.sampleRate + ' Hz'));
     rows.push(infoRow('頻道', state.aacCfg.channels + ' ch'));
+
+    // The card used to stop here, which hid every timing problem inside an expandable diagnostic
+    // layer. The measured rate, gaps, bitrate spread and PTS counters belong on the summary card.
+    var targetFps = audioFrameRate();
+    var frameDurMs = 1000 / targetFps;
+    var samplesPerFrame = (state.aacCfg.aot === 5 || state.aacCfg.aot === 29) ? 2048 : 1024;
+    rows.push(infoRow('每影格樣本', samplesPerFrame + '（' + frameDurMs.toFixed(1) + 'ms）'));
+
+    var measured = recentMediaRates('audio').rate;
+    var dev = targetFps > 0 && measured > 0 ? (measured / targetFps - 1) : 0;
+    rows.push(infoRow('量測幀率', measured > 0
+      ? measured.toFixed(1) + ' / 秒（目標 ' + targetFps.toFixed(1) + '，' +
+        (dev > 0 ? '+' : '') + (dev * 100).toFixed(1) + '%）' + (Math.abs(dev) > 0.10 ? ' ⚠' : '')
+      : '—'));
+
+    var br = recentAudioKbps();
+    rows.push(infoRow('位元率', br.mean > 0
+      ? br.mean + ' kbps（近 ' + br.samples + ' 秒 ' + br.min + '–' + br.max + '，σ ' + br.sd.toFixed(1) + '）'
+      : '—'));
+    if (br.zeros > 0) {
+      rows.push(infoRow('無音訊秒數', '近 ' + br.samples + ' 秒有 ' + br.zeros + ' 秒沒有任何音訊 tag ⚠'));
+    }
+
+    var ist = audioIntervalStats(targetFps);
+    if (ist) {
+      rows.push(infoRow('音訊間隔', '中位 ' + ist.median.toFixed(1) + ' / p95 ' + ist.p95.toFixed(1) +
+        ' / 最大 ' + ist.max.toFixed(1) + ' ms'));
+      rows.push(infoRow('間隔異常', '>1.5× 影格 ' + ist.drops + ' 次' +
+        (ist.longGaps ? '、>500ms ' + ist.longGaps + ' 次' : '') +
+        (ist.drops > 0 || ist.longGaps > 0 ? ' ⚠' : '')));
+    } else {
+      rows.push(infoRow('音訊間隔', '樣本不足'));
+    }
+
+    var disorder = state.audioDisorderCount || 0;
+    var restart = state.audioRestartCount || 0;
+    var micro = state.audioMicroCount || 0;
+    rows.push(infoRow('PTS 異常', '亂序 ' + disorder + ' 次（重連 ' + restart + '、重複 ' + micro + '）' +
+      (disorder ? ' ⚠' : '')));
   } else {
     rows.push(infoRow('格式', '未偵測到 AAC 序列頭'));
+  }
+  if (state.audioLastTs !== null && state.audioLastTs !== undefined) {
+    rows.push(infoRow('目前 PTS', state.audioLastTs + ' ms'));
   }
   el.innerHTML = rows.join('');
 }

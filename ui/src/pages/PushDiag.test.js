@@ -352,3 +352,28 @@ describe('PushDiag audio diagnostics', () => {
     expect(layer.details.join(' ')).toContain('>500ms');
   });
 });
+
+describe('PushDiag audio summary card', () => {
+  const ASC = [0xAF, 0, 0x11, 0x90];
+  const FRAME = [0xAF, 1, 1, 2, 3];
+
+  it('carries rate, bitrate, interval and PTS detail instead of only the codec header', () => {
+    loadPage();
+    const feed = (ts, bytes) => w.handleTag(8, ts, new w.Uint8Array(bytes));
+    feed(0, ASC);
+    let ts = 100;
+    for (let i = 0; i < 12; i++) {
+      feed(ts, FRAME);
+      ts += (i === 6 ? 600 : 21.333);
+    }
+    w.renderAudioCard();
+    const text = w.document.getElementById('audioInfo').textContent;
+    expect(text).toContain('AAC LC');
+    expect(text).toContain('量測幀率');
+    expect(text).toContain('位元率');
+    expect(text).toContain('音訊間隔');
+    expect(text).toContain('間隔異常');
+    expect(text).toContain('PTS 異常');
+    expect(text).toContain('>1.5× 影格 1 次');
+  });
+});
