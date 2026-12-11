@@ -569,6 +569,7 @@
         "fps": "FFmpeg 累積処理 FPS",
         "avgFps": "平均出力FPS",
         "noOutput": "無出力時間",
+        "fanoutRestarts": "fanout が {{count}} 回再接続",
         "drift": "メディアクロックのずれ",
         "reconnects": "ソース再接続回数",
         "encoder": "エンコーダ",

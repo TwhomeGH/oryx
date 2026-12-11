@@ -45,7 +45,7 @@ function Sparkline({data}) {
  *   log, the metrics object, and the diagnostics timeline / recent logs of the target.
  * @returns {React.ReactElement} Local progress summary and raw diagnostics.
  */
-export default function ForwardProgress({log, metrics, events, logs, encoder, ffmpegArgs, programSourceRate, programSourceCFR, programSourceJitterMS, programSourceMaxGapMS, programSourceSparse, programSourceP90GapMS, programSourceLongGaps, programSourceSparseFrom, programPlan, programPlanReason, programLastError, programLogs, programArgs, programMetrics, programAVOffsetMS, programAVSkewPerMin, programAVSamples, rejections, programRescaleMode, programRescaleFactor, programRescaleSourceRate}) {
+export default function ForwardProgress({log, metrics, events, logs, encoder, ffmpegArgs, programSourceRate, programSourceCFR, programSourceJitterMS, programSourceMaxGapMS, programSourceSparse, programSourceP90GapMS, programSourceLongGaps, programSourceSparseFrom, programPlan, programPlanReason, programLastError, programLogs, programArgs, programMetrics, programAVOffsetMS, programAVSkewPerMin, programAVSamples, rejections, programRescaleMode, programRescaleFactor, programRescaleSourceRate, fanoutRestarts, lastFanoutRestartReason, lastFanoutRestartAt}) {
   const {t} = useTranslation();
 
   // The program timeline plan is a code (copy/repair/cfr/composite) with a reason code; translate
@@ -131,6 +131,10 @@ export default function ForwardProgress({log, metrics, events, logs, encoder, ff
           <div>{t('forward.progress.avgFps')}: {fmt(metrics.avgFps)}</div>
           {programSourceRate && <div>{t('forward.progress.sourceRate')}: {programSourceRate} → {fmt(metrics.avgFps)}</div>}
       <div>{t('forward.progress.noOutput')}: {fmt(metrics.noOutputSeconds)}s</div>
+      {fanoutRestarts > 0 && <div className="text-warning">
+        {t('forward.progress.fanoutRestarts', {count: fanoutRestarts})}
+        {lastFanoutRestartReason && <span className="text-muted"> · {lastFanoutRestartReason}{lastFanoutRestartAt ? ` @ ${lastFanoutRestartAt}` : ''}</span>}
+      </div>}
       <div>
         {t('forward.progress.driftRate')}: {
           metrics.timelineRate

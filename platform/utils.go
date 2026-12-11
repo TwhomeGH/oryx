@@ -1993,6 +1993,11 @@ type FFmpegHeartbeat struct {
 	// callers (e.g. the forward fanout reading a program that may hold the last frame during a
 	// source outage) use a longer duration.
 	MaxNoUpdateTime time.Duration
+	// DisableSpeedGuard turns off the speed-based restart. The forward fanout is a `-c copy` relay:
+	// its speed is the source timeline versus the wall clock, so a 1.7x reading means the SOURCE
+	// runs fast, and restarting cannot fix it (observed 2026-12-11: a healthy fanout was killed
+	// every few seconds at speed=1.77x).
+	DisableSpeedGuard bool
 }
 
 // NewFFmpegHeartbeat create a new FFmpeg heartbeat manager, with cancelFFmpeg to cancel the FFmpeg
@@ -2155,8 +2160,9 @@ func (v *FFmpegHeartbeat) Polling(ctx context.Context, stderr io.Reader) {
 				exitForTimeout = true
 			}
 
-			// If the speed is very fast or slow, restart FFmpeg.
-			if mv := RestartFFmpegCountAbnormalSpeed; v.veryFastSpeedCount > mv || v.verySlowSpeedCount > mv || exitForTimeout {
+			// If the speed is very fast or slow, restart FFmpeg. The fanout disables this: its speed
+			// reflects the source timeline, not a fault in the relay.
+			if mv := RestartFFmpegCountAbnormalSpeed; !v.DisableSpeedGuard && (v.veryFastSpeedCount > mv || v.verySlowSpeedCount > mv || exitForTimeout) {
 				logger.Wf(ctx, "FFmpeg: abnormal speed=%v, fast=%v, slow=%v, mv=%v, timeout=%v,%v, restart it",
 					speed, v.veryFastSpeedCount, v.verySlowSpeedCount, mv, exitForTimeout, v.MaxStreamDuration)
 				v.cancelFFmpeg()

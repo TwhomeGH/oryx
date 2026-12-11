@@ -105,6 +105,7 @@
         "fps": "FFmpeg cumulative processing FPS",
         "avgFps": "Average output FPS",
         "noOutput": "No-output time",
+        "fanoutRestarts": "fanout restarted {{count}} times",
         "drift": "Media clock drift",
         "reconnects": "Source reconnects",
         "encoder": "Encoder",

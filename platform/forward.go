@@ -49,6 +49,12 @@ const (
 	// program is republished, so the restart is required; the multi-second gap remains until
 	// the program publisher itself can change without republishing (design B).
 	forwardFanoutRestartOnSwitch = true
+
+	// A fanout that restarts because the program publisher was replaced is not a failure, but a
+	// repetition is a symptom: the downstream never stays connected. Six restarts in ten minutes
+	// raises a warning once per window instead of hiding behind a green "running" state.
+	forwardFanoutStormWindow = 10 * time.Minute
+	forwardFanoutStormCount  = 6
 )
 
 // errProgramNotReady means the source just went live but the program is not published yet;
@@ -806,6 +812,11 @@ func (v *ForwardWorker) Handle(ctx context.Context, handler *http.ServeMux) erro
 					}
 					elem["restartCount"] = status.RestartCount
 					elem["consecutiveFailures"] = status.ConsecutiveFailures
+					if status.FanoutRestarts > 0 {
+						elem["fanoutRestarts"] = status.FanoutRestarts
+						elem["lastFanoutRestartAt"] = status.LastFanoutRestartAt
+						elem["lastFanoutRestartReason"] = status.LastFanoutRestartReason
+					}
 					if status.Metrics != nil {
 						elem["metrics"] = status.Metrics
 					}
@@ -1101,6 +1112,17 @@ type ForwardTask struct {
 	events []ForwardEvent
 	// The last fanout FFmpeg command line (secret redacted), for troubleshooting.
 	ffmpegArgs string
+	// Deliberate fanout restarts (program publisher swap) and storm detection. A restart loop used
+	// to look like a healthy running fanout: cancellations returned nil, so restartCount and
+	// consecutiveFailures stayed 0 while FFmpeg was replaced every few seconds.
+	fanoutRestarts          int
+	fanoutRestartWindow     int
+	fanoutWindowStart       time.Time
+	lastFanoutRestartAt     time.Time
+	lastFanoutRestartReason string
+	// pendingRestartReason is set before cancel() so doForward can tell a deliberate swap from
+	// FFmpeg dying on its own.
+	pendingRestartReason string
 	// The last update time.
 	update *time.Time
 	// The task start time.
@@ -1223,6 +1245,11 @@ type ForwardTaskStatus struct {
 	NextRetryAt          string
 	RestartCount         int
 	ConsecutiveFailures  int
+	// Deliberate fanout restarts and their last reason, so a restart loop is visible instead of
+	// looking like a healthy running fanout.
+	FanoutRestarts          int
+	LastFanoutRestartAt     string
+	LastFanoutRestartReason string
 	Metrics              *ForwardMetrics
 	// Rejections counts platform-side failures by class; empty when nothing was refused.
 	Rejections map[string]ForwardRejection
@@ -1389,9 +1416,14 @@ func (v *ForwardTask) queryStatus() ForwardTaskStatus {
 		RestartCount:        v.RestartCount,
 		ConsecutiveFailures: v.ConsecutiveFailures,
 		LastError:           v.LastError,
+		FanoutRestarts:      v.fanoutRestarts,
+		LastFanoutRestartReason: v.lastFanoutRestartReason,
 	}
 	if status.State == "" {
 		status.State = forwardStateIdle
+	}
+	if !v.lastFanoutRestartAt.IsZero() {
+		status.LastFanoutRestartAt = v.lastFanoutRestartAt.Format(time.RFC3339)
 	}
 	if v.config != nil {
 		if v.config.Stream == "" {
@@ -1881,6 +1913,70 @@ func (v *ForwardTask) addEvent(name, detail string) {
 	v.lock.Lock()
 	defer v.lock.Unlock()
 	v.addEventLocked(name, detail)
+}
+
+// setPendingRestartReason records why a deliberate cancel is about to happen. It must be called
+// before cancel(), so doForward can distinguish a planned program swap from FFmpeg dying.
+func (v *ForwardTask) setPendingRestartReason(reason string) {
+	v.lock.Lock()
+	defer v.lock.Unlock()
+	v.pendingRestartReason = reason
+}
+
+func (v *ForwardTask) takePendingRestartReason() string {
+	v.lock.Lock()
+	defer v.lock.Unlock()
+	reason := v.pendingRestartReason
+	v.pendingRestartReason = ""
+	return reason
+}
+
+// noteFanoutRestart records a deliberate fanout replacement and warns once per window when the
+// fanout keeps restarting, because that means the downstream never stays connected even though
+// every individual restart is intentional.
+func (v *ForwardTask) noteFanoutRestart(ctx context.Context, reason string) {
+	now := time.Now()
+
+	v.lock.Lock()
+	v.fanoutRestarts++
+	v.lastFanoutRestartAt = now
+	v.lastFanoutRestartReason = reason
+	if v.fanoutWindowStart.IsZero() || now.Sub(v.fanoutWindowStart) > forwardFanoutStormWindow {
+		v.fanoutWindowStart = now
+		v.fanoutRestartWindow = 0
+	}
+	v.fanoutRestartWindow++
+	count := v.fanoutRestartWindow
+	v.addEventLocked("fanout-restart", fmt.Sprintf("%v (#%d in window)", reason, count))
+	storm := count == forwardFanoutStormCount
+	v.lock.Unlock()
+
+	if !storm {
+		return
+	}
+	v.addEvent("fanout-restart-storm", fmt.Sprintf("%d restarts within %v, the fanout is not staying connected", count, forwardFanoutStormWindow))
+	v.raiseAlert("fanout-restart-storm", "warning",
+		alertMessage("fanout 反覆重連：%v 分鐘內 %d 次（最近原因：%v），下游無法穩定連線",
+			int(forwardFanoutStormWindow.Minutes()), count, reason))
+}
+
+// forwardProcessKilled reports whether FFmpeg was terminated by our own cancel. exec.CommandContext
+// kills with SIGKILL, which surfaces as "signal: killed"; an exit status (for example 187) means
+// FFmpeg terminated itself and must be treated as a failure.
+func forwardProcessKilled(err error) bool {
+	if err == nil {
+		return false
+	}
+	if strings.Contains(err.Error(), "signal: killed") {
+		return true
+	}
+	var exitErr *exec.ExitError
+	if stderrors.As(err, &exitErr) {
+		if ws, ok := exitErr.Sys().(interface{ Signaled() bool }); ok {
+			return ws.Signaled()
+		}
+	}
+	return false
 }
 
 func (v *ForwardTask) markWaitingInput() {
@@ -2748,6 +2844,9 @@ func (v *ForwardTask) doForward(ctx context.Context) error {
 	// timeout to avoid killing the fanout and dropping the downstream.
 	heartbeat := NewFFmpegHeartbeat(cancel, func(h *FFmpegHeartbeat) {
 		h.MaxNoUpdateTime = forwardFanoutNoUpdateTime
+		// See DisableSpeedGuard: a fast source timeline is not a fanout fault, and restarting it
+		// drops the downstream for no benefit.
+		h.DisableSpeedGuard = true
 	})
 	v.starttime, v.firstReadyTime = &heartbeat.starttime, nil
 	defer func() {
@@ -2863,6 +2962,7 @@ func (v *ForwardTask) doForward(ctx context.Context) error {
 						st := bus.queryStatus()
 						if st.Switches != startSwitches || st.Generation != startGeneration {
 							logger.Tf(ctx, "forward: program publisher changed, restart fanout, platform=%v", v.Platform)
+							v.setPendingRestartReason("program-switch")
 							cancel()
 							return
 						}
@@ -2888,9 +2988,16 @@ func (v *ForwardTask) doForward(ctx context.Context) error {
 		v.Platform, sourceURL, v.PID, err,
 	)
 
-	// A cancelled context means we stopped it deliberately (restart/offline-stop/pause), or the
-	// program input simply ended and FFmpeg exited; neither is a failure to count or back off.
-	if ctx.Err() != nil {
+	// The heartbeat cancels this context when FFmpeg's stderr closes, which happens for EVERY exit,
+	// including a real failure. Treat only our own kill as deliberate; a self-exit, such as the
+	// destination closing the RTMP session, must count as a failure instead of a clean stop.
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil && forwardProcessKilled(err) {
+		if reason := v.takePendingRestartReason(); reason != "" {
+			v.noteFanoutRestart(parentCtx, reason)
+		}
 		return nil
 	}
 	return err

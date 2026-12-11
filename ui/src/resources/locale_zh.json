@@ -830,6 +830,7 @@
         "fps": "FFmpeg 累计处理 FPS",
         "avgFps": "平均输出 FPS",
         "noOutput": "无输出时间",
+        "fanoutRestarts": "fanout 重新連線 {{count}} 次",
         "drift": "媒体时钟漂移",
         "reconnects": "来源重连次数",
         "events": "诊断时间线",

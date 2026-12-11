@@ -90,3 +90,13 @@ describe('ForwardProgress', () => {
     expect(document.body.textContent).toContain('forward.progress.avSyncPending');
   });
 });
+
+describe('ForwardProgress fanout restarts', () => {
+  it('surfaces a restart loop instead of looking healthy', () => {
+    const {container} = render(<ForwardProgress metrics={{avgFps: 60}}
+      fanoutRestarts={7} lastFanoutRestartReason="program-switch" lastFanoutRestartAt="2026-12-11T13:45:00+08:00" />);
+    const text = container.textContent;
+    expect(text).toContain('forward.progress.fanoutRestarts');
+    expect(text).toContain('program-switch');
+  });
+});
