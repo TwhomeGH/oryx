@@ -161,3 +161,17 @@ source: version=v5.16.0 revision=f24f336e2209
 - 容器列：正在跑的容器實際 image ID 與標籤；與最新建置 **image ID 不同即標「落後」**。
 - `-Deploy`：在 compose 目錄 `docker compose up -d` 重建（`/data` volume 不動）。
 - 反查某顆映像對應的 commit：`docker image inspect <id> --format '{{index .Config.Labels "oryx.revision"}}'`。
+
+## 判斷「現在跑的是哪一個建置」
+
+產品版本（`platform/version.go`）是原始碼常數，同一版號可以有無數次重建。要分辨實際執行的映像，看三個欄位：
+
+| 欄位 | 來源 | 意義 |
+| --- | --- | --- |
+| `revision` | 建置時的 `ORYX_REVISION`（CI 為 commit sha，本機為 `HEAD` 加 `-dirty-<timestamp>`） | 這顆映像對應的原始碼 |
+| `buildChannel` | `ORYX_CHANNEL`（`release` / `local` / `dev`） | 正式發版、本機建置、或未標記建置 |
+| `buildTime` | 建置時寫入 `/etc/oryx-built-at` | 映像實際建置時間（與 revision 同一層，重建必定更新） |
+
+查詢：`curl http://localhost:2022/terraform/v1/mgmt/versions`，或在 控制台 → 診斷 → **建構資訊**；頁尾也會顯示短修訂與非正式版標記（例如 `v5.22.16 · f5e2774 (local)`）。
+
+`revision` 以 `dev-` 開頭代表未帶入 git 修訂（直接 `docker build .`），此時無法從執行中的容器判斷來源，卡面會標示「未標記修訂」。

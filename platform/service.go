@@ -31,6 +31,10 @@ import (
 	"github.com/go-redis/redis/v8"
 )
 
+// serviceStartedAt is when this platform process started; the versions endpoint reports it so an
+// operator can tell a fresh container from one that has been running for days.
+var serviceStartedAt = time.Now()
+
 // HttpService is a HTTP server for platform.
 type HttpService interface {
 	Close() error
@@ -599,17 +603,35 @@ func handleMgmtVersions(ctx context.Context, handler *http.ServeMux) {
 		// because SRS is briefly unavailable.
 		srsVersion, srsErr := querySrsVersion(ctx)
 		ohttp.WriteData(ctx, w, r, &struct {
-			Version    string `json:"version"`
-			SrsVersion string `json:"srsVersion,omitempty"`
-			SrsSource  string `json:"srsSource"`
-			SrsImage   string `json:"srsImage,omitempty"`
-			SrsError   string `json:"srsError,omitempty"`
+			Version      string `json:"version"`
+			Revision     string `json:"revision"`
+			BuildTime    string `json:"buildTime,omitempty"`
+			BuildChannel string `json:"buildChannel"`
+			GoVersion    string `json:"goVersion"`
+			OS           string `json:"os"`
+			Arch         string `json:"arch"`
+			StartedAt    string `json:"startedAt"`
+			UptimeSec    int64  `json:"uptimeSec"`
+			Timezone     string `json:"timezone,omitempty"`
+			SrsVersion   string `json:"srsVersion,omitempty"`
+			SrsSource    string `json:"srsSource"`
+			SrsImage     string `json:"srsImage,omitempty"`
+			SrsError     string `json:"srsError,omitempty"`
 		}{
-			Version:    strings.TrimPrefix(version, "v"),
-			SrsVersion: srsVersion,
-			SrsSource:  envSrsSource(),
-			SrsImage:   os.Getenv("ORYX_SRS_IMAGE"),
-			SrsError:   srsErr,
+			Version:      strings.TrimPrefix(version, "v"),
+			Revision:     buildRevision(),
+			BuildTime:    buildTime(),
+			BuildChannel: buildChannel(),
+			GoVersion:    runtime.Version(),
+			OS:           runtime.GOOS,
+			Arch:         runtime.GOARCH,
+			StartedAt:    serviceStartedAt.Format(time.RFC3339),
+			UptimeSec:    int64(time.Since(serviceStartedAt).Seconds()),
+			Timezone:     time.Now().Format("MST"),
+			SrsVersion:   srsVersion,
+			SrsSource:    envSrsSource(),
+			SrsImage:     os.Getenv("ORYX_SRS_IMAGE"),
+			SrsError:     srsErr,
 		})
 	})
 }

@@ -178,3 +178,37 @@ describe("SrsStreams uptime", () => {
     expect(screen.getByText(/console.publishFor/)).toBeTruthy();
   });
 });
+
+describe("SrsConsole build information", () => {
+  it("identifies the running build by revision and channel, not only the source version", async () => {
+    axios.get.mockImplementation((url) => {
+      if (url.includes('/mgmt/versions')) {
+        return Promise.resolve({data: {code: 0, data: {
+          version: '5.22.16', revision: 'f5e27746abc123', buildChannel: 'local',
+          buildTime: '2026-12-11T08:30:00Z', startedAt: '2026-12-11T16:30:00+08:00',
+          uptimeSec: 3725, goVersion: 'go1.26.0', os: 'linux', arch: 'arm64',
+          timezone: 'CST', srsVersion: '7.0.218', srsSource: 'upstream',
+        }}});
+      }
+      return Promise.resolve({data: {code: 0, data: {
+        system: {uptime: 100, cpu_percent: 0.05, mem_ram_percent: 0.3, mem_ram_kbyte: 100000,
+          cpus: 8, cpus_online: 8, load_1m: 1, load_5m: 2, load_15m: 3,
+          net_sample_time: 0, srs_sample_time: 0, net_recv_bytes: 0, net_send_bytes: 0,
+          conn_srs: 10, conn_sys: 20, conn_sys_udp: 5},
+        self: {version: "7.0.218", srs_uptime: 1000, cpu_percent: 0.1, mem_percent: 0.2,
+          mem_kbyte: 50000, pid: 123, ppid: 1},
+        ok: true,
+      }}});
+    });
+    axios.post.mockResolvedValue({data: {code: 0, data: []}});
+
+    const {getByText} = render(<SrsConsole />);
+    fireEvent.click(getByText('console.diagnostics'));
+
+    await waitFor(() => {
+      expect(getByText('f5e27746abc123')).toBeTruthy();
+    });
+    expect(getByText('console.buildChannelLocal')).toBeTruthy();
+    expect(getByText('go1.26.0 · linux/arm64')).toBeTruthy();
+  });
+});

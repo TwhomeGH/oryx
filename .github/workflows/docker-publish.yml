@@ -117,6 +117,7 @@ jobs:
           # fresh css/js while unchanged files keep their long cache.
           build-args: |
             ORYX_REVISION=${{ github.sha }}
+            ORYX_CHANNEL=${{ github.ref_type == 'tag' && 'release' || 'dev' }}
           platforms: linux/amd64
           push: false
           load: true

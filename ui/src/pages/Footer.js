@@ -43,6 +43,13 @@ function FooterImpl() {
         <a href='https://github.com/ossrs/oryx' target='_blank' rel='noreferrer'>
           &copy;Oryx/v{versions?.data?.version}
         </a>
+        {versions?.data?.revision && (
+          <span className="text-muted" title={`build: ${versions.data.revision}${versions.data.buildTime ? ` @ ${versions.data.buildTime}` : ''}`}>
+            &nbsp;·&nbsp;<code>{String(versions.data.revision).slice(0, 7)}</code>
+            {versions.data.buildChannel && versions.data.buildChannel !== 'release'
+              ? ` (${versions.data.buildChannel})` : ''}
+          </span>
+        )}
         {versions?.data?.srsVersion && (
           <span className="text-muted" title={versions?.data?.srsImage || ''}>
             &nbsp;·&nbsp;SRS {versions.data.srsVersion}

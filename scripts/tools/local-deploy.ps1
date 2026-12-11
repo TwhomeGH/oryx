@@ -1,4 +1,4 @@
-#!/usr/bin/env pwsh
+﻿#!/usr/bin/env pwsh
 <#
 .SYNOPSIS
     本地快速部署：建置 oryx:local、回報「目前容器實際用哪個 build」，並可一鍵重建。
@@ -117,7 +117,8 @@ if (-not $Check) {
     $buildArgs = @('build', '-t', $Image,
         '--label', "oryx.revision=$revision",
         '--label', "oryx.version=$version",
-        '--build-arg', "ORYX_REVISION=$revision")
+        '--build-arg', "ORYX_REVISION=$revision",
+        '--build-arg', 'ORYX_CHANNEL=local')
     if ($SrsImage) {
         $buildArgs += @('--build-arg', "SRS_IMAGE=$SrsImage", '--build-arg', "SRS_SOURCE=$SrsSource")
     }

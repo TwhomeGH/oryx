@@ -134,17 +134,25 @@ ARG SRS_SOURCE
 # fresh css/js while unchanged assets keep their long cache. Without it the token would not move on
 # a local rebuild and browsers would serve a stale player.css.
 ARG ORYX_REVISION=dev
+# release = tagged CI build, local = local-deploy.ps1, dev = anything else. The product version is a
+# source constant, so the channel plus revision is what tells two builds of v5.22.16 apart.
+ARG ORYX_CHANNEL=dev
 LABEL org.opencontainers.image.srs.image="${SRS_IMAGE}"
 LABEL org.opencontainers.image.srs.source="${SRS_SOURCE}"
 LABEL org.opencontainers.image.revision="${ORYX_REVISION}"
+LABEL org.opencontainers.image.channel="${ORYX_CHANNEL}"
 ENV ORYX_REVISION="${ORYX_REVISION}"
+ENV ORYX_CHANNEL="${ORYX_CHANNEL}"
 # A plain `docker build .` has no git revision, and every such build would otherwise share the token
-# "dev" and keep serving cached assets. Record a build-unique value the platform falls back to.
+# "dev" and keep serving cached assets. Record a build-unique value the platform falls back to. The
+# build time is written in the SAME layer, so a rebuild always refreshes it instead of keeping the
+# timestamp of the first cached layer.
 RUN if [ -n "${ORYX_REVISION}" ] && [ "${ORYX_REVISION}" != "dev" ]; then \
       echo "${ORYX_REVISION}" > /etc/oryx-revision; \
     else \
       echo "dev-$(date +%s)" > /etc/oryx-revision; \
-    fi
+    fi; \
+    date -u +%Y-%m-%dT%H:%M:%SZ > /etc/oryx-built-at
 # Runtime visibility: the platform reports these next to its own version, so a screenshot or a log
 # says which core produced it.
 ENV ORYX_SRS_IMAGE="${SRS_IMAGE}"
