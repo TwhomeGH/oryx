@@ -24,7 +24,8 @@ const (
 	// Auto mode only corrects a FAST source. A measured rate below 1.0 means media time advances
 	// slower than the wall clock (stalls, gaps, or a corrupt sample), and rescaling that would slow
 	// the timeline further; the 2026-12-11 incident produced factor 1.92 from a 0.52 reading.
-	timelineRescaleAutoMax = 1.6
+	// The upper bound stays at timelineRescaleMax: a live 1.63x source is legitimate (measured on
+	// 2026-12-11 with setpts-based synthetic input) and must still be corrected.
 )
 
 // timelineRescaleTarget returns the timestamp factor to apply (1 means none). A zero result means
@@ -43,7 +44,7 @@ func timelineRescaleTarget(mode string, measured, manual float64) float64 {
 	case "auto":
 		// Fast only, and within the plausible range: a reading outside [1.05, 1.6] is measurement
 		// noise or a stalled source, not something a timestamp rewrite can fix.
-		if measured > 1+timelineRescaleTolerance && measured <= timelineRescaleAutoMax {
+		if measured > 1+timelineRescaleTolerance && measured <= timelineRescaleMax {
 			return 1 / measured
 		}
 		return 0
