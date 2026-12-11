@@ -2051,6 +2051,21 @@ func ffmpegNoUpdateExpired(updated, now time.Time, limit time.Duration) bool {
 	return limit > 0 && updated.Add(limit).Before(now)
 }
 
+// restartForAbnormalSpeed decides whether the speed guard should restart FFmpeg. A duration
+// timeout always applies; the speed counters apply only when the guard is enabled. The forward
+// fanout disables it because `-c copy` speed is the source timeline versus the wall clock
+// (measured 2026-12-11: speed 1.69–3.0 sustained while the source ran fast, and restarting the
+// relay only dropped the downstream).
+func (v *FFmpegHeartbeat) restartForAbnormalSpeed(max uint64, exitForTimeout bool) bool {
+	if exitForTimeout {
+		return true
+	}
+	if v.DisableSpeedGuard {
+		return false
+	}
+	return v.veryFastSpeedCount > max || v.verySlowSpeedCount > max
+}
+
 // Polling the FFmpeg stderr and detect the error.
 func (v *FFmpegHeartbeat) Polling(ctx context.Context, stderr io.Reader) {
 	pollingReadyCtx, cancelPollingReady := context.WithCancel(ctx)
@@ -2162,7 +2177,7 @@ func (v *FFmpegHeartbeat) Polling(ctx context.Context, stderr io.Reader) {
 
 			// If the speed is very fast or slow, restart FFmpeg. The fanout disables this: its speed
 			// reflects the source timeline, not a fault in the relay.
-			if mv := RestartFFmpegCountAbnormalSpeed; !v.DisableSpeedGuard && (v.veryFastSpeedCount > mv || v.verySlowSpeedCount > mv || exitForTimeout) {
+			if mv := RestartFFmpegCountAbnormalSpeed; v.restartForAbnormalSpeed(mv, exitForTimeout) {
 				logger.Wf(ctx, "FFmpeg: abnormal speed=%v, fast=%v, slow=%v, mv=%v, timeout=%v,%v, restart it",
 					speed, v.veryFastSpeedCount, v.verySlowSpeedCount, mv, exitForTimeout, v.MaxStreamDuration)
 				v.cancelFFmpeg()
