@@ -175,3 +175,15 @@ source: version=v5.16.0 revision=f24f336e2209
 查詢：`curl http://localhost:2022/terraform/v1/mgmt/versions`，或在 控制台 → 診斷 → **建構資訊**；頁尾也會顯示短修訂與非正式版標記（例如 `v5.22.16 · f5e2774 (local)`）。
 
 `revision` 以 `dev-` 開頭代表未帶入 git 修訂（直接 `docker build .`），此時無法從執行中的容器判斷來源，卡面會標示「未標記修訂」。
+
+## 直播中不允許部署
+
+`local-deploy.ps1 -Deploy` 在偵測到 `SRS_STREAM_ACTIVE` 有流時會**直接拒絕**：
+
+```
+[拒絕] 目前有直播中的流：live/livestream
+部署會重建容器（SRS 重啟、所有推流與觀眾斷線），建置期間的 CPU 負載也可能造成音訊斷格。
+請收流後再部署；確定要中斷請加 -AllowWhileLive。
+```
+
+原因（2026-12-12 實際事故）：一次直播期間連續重建容器數次，SRS 的 `on_publish` 期間平台尚未就緒曾拒絕推流，App 重連後音訊速率一度只有 37/s（可聽見斷格），後續重啟與重連後恢復 46.9/s。重建屬於刻意中斷，因此改成預設拒絕、需要 `-AllowWhileLive` 明確覆寫；`-Check` 不受影響。

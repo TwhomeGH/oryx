@@ -36,8 +36,9 @@ Label shown in the UI footer/version API (upstream or local), used with -SrsImag
     建置後以 --force-recreate 重建容器，確保套用新映像。
 .PARAMETER Save
     儲存本次的 -ComposeDir 設定。
-.PARAMETER DryRun
-    只印出將執行的動作，不實際變更。
+.PARAMETER AllowWhileLive
+    允許在有直播中的流時仍然建置/部署（預設拒絕）。部署會重建容器，
+    SRS 重啟使所有推流與觀眾斷線，且建置期間的 CPU 競爭可能造成來源端音訊斷格。
 .PARAMETER Help
     顯示說明。
 #>
@@ -53,6 +54,7 @@ param(
     [switch]$Check,
     [switch]$Deploy,
     [switch]$Save,
+    [switch]$AllowWhileLive,
     [switch]$DryRun
 )
 
@@ -107,6 +109,29 @@ if ($dirty) {
     $revision = "$revision-dirty-$(Get-Date -Format 'yyMMddHHmmss')"
 }
 Write-Host "source: version=$version revision=$($revision.Substring(0, [Math]::Min(12, $revision.Length)))"
+
+# --- Refuse to deploy while a stream is live ---
+# Recreating the container restarts SRS: every publisher and viewer is disconnected, and the heavy
+# build competes with ingest for CPU. Measured 2026-12-12: several redeploys during a live stream,
+# then audio gaps around a restart. Deploying is a deliberate act, so require it explicitly.
+if (-not $Check -and -not $AllowWhileLive) {
+    $live = @()
+    try {
+        $running = docker ps --filter "name=^/$Container$" --format '{{.Names}}' 2>$null
+        if ($running) {
+            $live = @(docker exec $Container redis-cli hkeys SRS_STREAM_ACTIVE 2>$null |
+                ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        }
+    } catch {
+        $live = @()
+    }
+    if ($live.Count -gt 0) {
+        Write-Host "[拒絕] 目前有直播中的流：$($live -join ', ')" -ForegroundColor Red
+        Write-Host "部署會重建容器（SRS 重啟、所有推流與觀眾斷線），建置期間的 CPU 負載也可能造成音訊斷格。" -ForegroundColor Yellow
+        Write-Host "請收流後再部署；確定要中斷請加 -AllowWhileLive。" -ForegroundColor Yellow
+        exit 1
+    }
+}
 
 # --- Build the local image with build labels ---
 if (-not $Check) {
