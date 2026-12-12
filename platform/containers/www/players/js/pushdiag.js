@@ -791,6 +791,7 @@ function handleTag(type, ts, data) {
       }
     }
     if (isAudioFrame) {
+      if (state.firstAudioPts === undefined || state.firstAudioPts === null) state.firstAudioPts = ts;
       state.audioTsHistory.push({ ts: ts, wall: performance.now() });
       if (state.audioTsHistory.length > 600) state.audioTsHistory.shift();
       state.audioLastTs = ts;
@@ -1095,6 +1096,13 @@ function renderHealth() {
   var audioOnly = state.audioTags > 0 && state.videoTags === 0;
 
   if (elapsed > 3) {
+    // A fast source timeline is the one condition that makes the counters look fine while the
+    // viewer hears gaps, so it belongs in the prominent flags, not only in a layer.
+    if (state.firstAudioPts !== null && state.firstAudioPts !== undefined &&
+        state.audioLastTs !== null && state.audioLastTs !== undefined) {
+      var tl = ((state.audioLastTs - state.firstAudioPts) / 1000) / Math.max(elapsed, 1);
+      if (tl > 1.05) flags.push(badge('badge-warn', '來源時間軸 ' + tl.toFixed(2) + '×'));
+    }
     if (state.videoTags === 0 && state.audioTags === 0) flags.push(badge('badge-err', '無媒體封包'));
     else if (videoOnly) flags.push(badge('badge-warn', '只有影片'));
     else if (audioOnly) flags.push(badge('badge-warn', '只有音訊'));
@@ -1292,6 +1300,34 @@ function buildLayerDiag() {
   layers.push({ name: '來源接收 (SRS API)', status: l0status,
     expected: 'publish active；60 秒窗接收音訊 ≈ 取樣率/1024；本頁量測 ≈ 接收',
     actual: l0actual, details: l0details });
+
+  // Layer 0b: source timeline rate. The packet counters can look healthy (46/s wall) while the
+  // timestamps run faster than the audio content they carry; a player following the timeline then
+  // underruns. This is the shape of the 2026-12-13 choppy-audio report.
+  var tlElapsed = state.running && state.startTime ? (performance.now() - state.startTime) / 1000 : 0;
+  var tlRate = null;
+  if (state.firstAudioPts !== null && state.firstAudioPts !== undefined &&
+      state.audioLastTs !== null && state.audioLastTs !== undefined && tlElapsed >= 10) {
+    tlRate = ((state.audioLastTs - state.firstAudioPts) / 1000) / tlElapsed;
+  }
+  var tlVerdict = timelineVerdict(tlRate);
+  var tlExpected = expectedAacFramesPerSec(state.aacCfg && state.aacCfg.sampleRate,
+    (state.aacCfg && (state.aacCfg.aot === 5 || state.aacCfg.aot === 29)) ? 'HE' : 'LC');
+  var tlAudioRate = recentMediaRates('audio').rate;
+  layers.push({
+    name: '來源時間軸', status: tlRate === null ? 'pending' : tlVerdict.status,
+    expected: '媒體秒數 / 實際秒數 ≈ 1.00（±5%）',
+    actual: tlRate === null ? '累積中（需 10 秒）'
+      : ('時間軸 ' + tlRate.toFixed(2) + '×、音訊 ' +
+         (tlAudioRate > 0 ? tlAudioRate.toFixed(1) : '—') + ' 個/媒體秒（應 ' +
+         (tlExpected > 0 ? tlExpected.toFixed(1) : '—') + '）' +
+         (tlVerdict.note ? '；⚠ ' + tlVerdict.note : '')),
+    details: tlRate === null ? [] : [
+      '每個媒體秒只有 ' + (tlAudioRate > 0 ? tlAudioRate.toFixed(1) : '—') +
+        ' 個音訊封包，時間軸卻前進 ' + tlRate.toFixed(2) + ' 秒/實際秒' +
+        (tlRate > 1.05 ? '：下游會因為音訊內容不足而斷音' : ''),
+    ],
+  });
 
   // Layer 1: HTTP-FLV transport. The receive buffer is also shown: if it keeps growing,
   // the parser cannot keep up and the server-side consumer queue may overflow (GOP drops).
@@ -2422,6 +2458,7 @@ function resetState() {
   state.videoBlocks = [];
   state.videoTsHistory = [];
     state.audioTsHistory = [];
+  state.firstAudioPts = null;
   state.fpsSamples = [];
   state.offsetSamples = [];
   state._lastVct = null;
@@ -2553,6 +2590,23 @@ function updateIngestSamples(list) {
 
 function ingestRateOf(app, stream) {
   return ingestState.samples[(app || 'live') + '/' + stream] || null;
+}
+
+// timelineVerdict turns the discrepancy between media seconds and wall seconds into a reason.
+// Measured 2026-12-13: audio tags arrived at 50/s (1.07x of the audio content a 48kHz AAC stream
+// should carry) while the timestamps advanced 1.32x wall. Per media second that is 38 tags instead of
+// 46.9, so the player underruns and the audio sounds choppy - not a packet drop, a pacing mismatch.
+// The pushdiag "rate" is per media second, which is why it looked like 38/s while Oryx's wall-based
+// ingest counter read a healthy 46/s.
+function timelineVerdict(rate) {
+  if (!rate || !Number.isFinite(rate)) return {status: 'pending', note: '需累積 10 秒'};
+  if (rate > 1.05) {
+    return {status: 'warn', note: '時間軸比實際快 ' + ((rate - 1) * 100).toFixed(0) + '%：每媒體秒的音訊封包會少於應有值，下游會斷音'};
+  }
+  if (rate < 0.95) {
+    return {status: 'warn', note: '時間軸比實際慢 ' + ((1 - rate) * 100).toFixed(0) + '%'};
+  }
+  return {status: 'ok', note: ''};
 }
 
 // judgeIngestRate is the attribution rule: expected vs received vs what this page measured.

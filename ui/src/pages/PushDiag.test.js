@@ -418,3 +418,16 @@ describe('PushDiag ingest attribution', () => {
     now.mockRestore();
   });
 });
+
+describe('PushDiag source timeline', () => {
+  it('flags a timestamp timeline that runs faster than the audio content', () => {
+    loadPage();
+    expect(w.timelineVerdict(1.0).status).toBe('ok');
+    expect(w.timelineVerdict(1.03).status).toBe('ok');
+    var fast = w.timelineVerdict(1.32);
+    expect(fast.status).toBe('warn');
+    expect(fast.note).toContain('時間軸比實際快 32%');
+    expect(w.timelineVerdict(0.90).status).toBe('warn');
+    expect(w.timelineVerdict(null).status).toBe('pending');
+  });
+});
