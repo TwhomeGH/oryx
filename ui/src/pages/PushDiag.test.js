@@ -440,6 +440,14 @@ describe('PushDiag source timeline', () => {
 });
 
 describe('PushDiag silent seconds row', () => {
+  it('derives silence from the media gap, not from per-second byte buckets', () => {
+    loadPage();
+    expect(w.silenceSecondsFromGap(21)).toBe(0);
+    expect(w.silenceSecondsFromGap(999)).toBe(0);
+    expect(w.silenceSecondsFromGap(1000)).toBe(1);
+    expect(w.silenceSecondsFromGap(3400)).toBe(3);
+  });
+
   it('keeps the last occurrence instead of vanishing when the window recovers', () => {
     loadPage();
     // Before any audio tag arrives the row must not fabricate an outage history.

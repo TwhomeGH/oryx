@@ -972,6 +972,15 @@ function computeTimelineRate(firstTs, lastTs, firstWall, lastWall) {
   return media / wall;
 }
 
+// silenceSecondsFromGap turns the largest observed audio-tag gap into seconds of missing audio.
+// Byte-per-second buckets were noisy (a healthy CFR source produced 10 fake 3s "silences" because
+// interleaving leaves some wall seconds without an audio tag); a media-time gap is the actual
+// condition a viewer hears.
+function silenceSecondsFromGap(maxGapMs) {
+  if (!maxGapMs || maxGapMs < 1000) return 0;
+  return Math.round(maxGapMs / 1000);
+}
+
 // audioSilenceText keeps the "silent seconds" row honest over time. The 5s window used to make the
 // row appear and disappear as the window slid, so the layout jumped and the value vanished before it
 // could be read. The row is now always rendered: current window plus the last occurrence and count.
@@ -1098,7 +1107,9 @@ function renderAudioCard() {
     rows.push(infoRow('位元率', br.mean > 0
       ? br.mean + ' kbps（近 ' + br.samples + ' 秒 ' + br.min + '–' + br.max + '，σ ' + br.sd.toFixed(1) + '）'
       : '—'));
-    rows.push(infoRow('無音訊秒數', audioSilenceText(br.zeros, br.samples)));
+    var audioIv = audioIntervalStats();
+    var silenceSec = audioIv ? silenceSecondsFromGap(audioIv.max) : 0;
+    rows.push(infoRow('無音訊秒數', audioSilenceText(silenceSec, 3)));
 
     var ist = audioIntervalStats(targetFps);
     if (ist) {
