@@ -54,4 +54,9 @@ func TestComputeIngestRates(t *testing.T) {
 	if short.AudioRate != 0 {
 		t.Fatalf("short window must not compute a rate, got %v", short.AudioRate)
 	}
+	// A 20s window is still burst-prone on a real publisher; the rate is only meaningful at 30s.
+	bursty := computeIngestRates(prev, cur, 20*time.Second, 48000, "LC")
+	if bursty.AudioRate != 0 {
+		t.Fatalf("a sub-30s window must not compute a rate, got %v", bursty.AudioRate)
+	}
 }
