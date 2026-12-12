@@ -186,3 +186,18 @@ ohttp.WriteError(ctx, w, r, &httpError{err: err, status: http.StatusUnauthorized
    不會繼續執行 `next.ServeHTTP`（之前有 bug，已修復）
 4. **SRS_PLATFORM_SECRET 自動生成** — 平台啟動時從 Redis 讀或隨機生成，
    不需要人工設定
+
+## 輪替 ApiSecret（手動重置）
+
+設定 → 站點 → ApiSecret 的「重新產生」按鈕，對應 `POST /terraform/v1/mgmt/secret/update`（需要目前有效的 bearer token）。
+
+| 步驟 | 行為 |
+| --- | --- |
+| 1 | 產生新值 `srs-v2-<32 hex>`（格式不變） |
+| 2 | 寫入 Redis `SRS_PLATFORM_SECRET` 的 `token` 與 `update` |
+| 3 | 立即 `os.Setenv`，下一個請求就只接受新值 |
+| 4 | 回應新值；設定頁同時把它寫回瀏覽器 localStorage，避免操作者被登出 |
+
+**Redis 是權威來源**：環境變數 `SRS_PLATFORM_SECRET` 只在第一次啟動、Redis 尚無值時當種子。之後每次啟動都以 Redis 的值覆寫 env，所以從介面輪替不會在重啟後被舊的 env 種子蓋回去。
+
+注意：舊值在回應回傳前就失效，任何使用舊值的腳本、API 用戶端或外部整合都必須同步更新；輪替不會影響正在進行的串流或轉播。

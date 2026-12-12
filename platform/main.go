@@ -331,6 +331,12 @@ func doMain(ctx context.Context) error {
 	return nil
 }
 
+// newApiSecret returns a fresh platform API secret. The shape is stable (srs-v2-<32 hex>) because
+// clients and documentation refer to it; rotation changes the value, never the format.
+func newApiSecret() string {
+	return fmt.Sprintf("srs-v2-%v", strings.ReplaceAll(uuid.NewString(), "-", ""))
+}
+
 // Initialize the source for redis, note that we don't change the env.
 func initMgmtOS(ctx context.Context) (err error) {
 	// For Darwin, append the search PATH for docker.
@@ -366,7 +372,7 @@ func initOS(ctx context.Context) (err error) {
 	} else if token == "" {
 		token = envApiSecret()
 		if token == "" {
-			token = fmt.Sprintf("srs-v2-%v", strings.ReplaceAll(uuid.NewString(), "-", ""))
+			token = newApiSecret()
 		}
 
 		if err = rdb.HSet(ctx, SRS_PLATFORM_SECRET, "token", token).Err(); err != nil {
@@ -380,15 +386,14 @@ func initOS(ctx context.Context) (err error) {
 		logger.Tf(ctx, "Platform update api secret, token=%vB, at=%v", len(token), update)
 	}
 
-	// For platform, we must use the secret to access API of mgmt.
-	// Query the api secret from redis, cache it to env.
-	if envApiSecret() == "" {
-		if token, err := rdb.HGet(ctx, SRS_PLATFORM_SECRET, "token").Result(); err != nil && err != redis.Nil {
-			return errors.Wrapf(err, "hget %v token", SRS_PLATFORM_SECRET)
-		} else {
-			os.Setenv("SRS_PLATFORM_SECRET", token)
-			logger.Tf(ctx, "Update api secret to %vB", len(token))
-		}
+	// Redis is the authority for the platform API secret once it exists; the environment variable is
+	// only the seed for the first boot. Without this, a rotation made from the console would be
+	// silently reverted on the next restart when the container still had an env seed set.
+	if token, err := rdb.HGet(ctx, SRS_PLATFORM_SECRET, "token").Result(); err != nil && err != redis.Nil {
+		return errors.Wrapf(err, "hget %v token", SRS_PLATFORM_SECRET)
+	} else if token != "" {
+		os.Setenv("SRS_PLATFORM_SECRET", token)
+		logger.Tf(ctx, "Update api secret to %vB", len(token))
 	}
 
 	// Load the platform from redis, initialized by mgmt.

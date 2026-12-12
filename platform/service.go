@@ -363,6 +363,7 @@ func handleHTTPService(ctx context.Context, handler *http.ServeMux) error {
 	handleMgmtOpenAIUpdate(ctx, handler)
 	handleMgmtBeianQuery(ctx, handler)
 	handleMgmtSecretQuery(ctx, handler)
+	handleMgmtSecretUpdate(ctx, handler)
 	handleMgmtBeianUpdate(ctx, handler)
 	handleMgmtNginxHlsUpdate(ctx, handler)
 	handleMgmtNginxHlsQuery(ctx, handler)
@@ -1589,6 +1590,35 @@ func handleMgmtLimitsUpdate(ctx context.Context, handler *http.ServeMux) {
 }
 
 // Note that this API is not verified by token.
+func handleMgmtSecretUpdate(ctx context.Context, handler *http.ServeMux) {
+	ep := "/terraform/v1/mgmt/secret/update"
+	logger.Tf(ctx, "Handle %v", ep)
+	handler.Handle(ep, middlewareAuthTokenInBody(ctx, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := func() error {
+			// Rotating is a deliberate security action: the old token stops working immediately, so
+			// the caller must already be authenticated with the current one.
+			token := newApiSecret()
+			update := time.Now().Format(time.RFC3339)
+			if err := rdb.HSet(ctx, SRS_PLATFORM_SECRET, "token", token).Err(); err != nil {
+				return errors.Wrapf(err, "hset %v token", SRS_PLATFORM_SECRET)
+			}
+			if err := rdb.HSet(ctx, SRS_PLATFORM_SECRET, "update", update).Err(); err != nil {
+				return errors.Wrapf(err, "hset %v update", SRS_PLATFORM_SECRET)
+			}
+			// Authenticate reads envApiSecret() on every request, so the new value must be live
+			// before the response returns; otherwise the UI would be locked out immediately.
+			if err := os.Setenv("SRS_PLATFORM_SECRET", token); err != nil {
+				return errors.Wrapf(err, "setenv secret")
+			}
+			ohttp.WriteData(ctx, w, r, token)
+			logger.Tf(ctx, "rotate api secret ok, token=%vB at=%v", len(token), update)
+			return nil
+		}(); err != nil {
+			ohttp.WriteError(ctx, w, r, err)
+		}
+	})))
+}
+
 func handleMgmtBeianQuery(ctx context.Context, handler *http.ServeMux) {
 	ep := "/terraform/v1/mgmt/beian/query"
 	logger.Tf(ctx, "Handle %v", ep)

@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 //
 import React from "react";
-import { Accordion, Container, Form, Button, Tab, Row, Col, Nav, Spinner, Stack, Badge, Table } from "react-bootstrap";
+import { Accordion, Alert, Container, Form, Button, Tab, Row, Col, Nav, Spinner, Stack, Badge, Table } from "react-bootstrap";
 import { Clipboard, Token } from "../utils";
 import axios from "axios";
 
@@ -448,6 +448,28 @@ function SettingOpenApi({ copyToClipboard }) {
     copyToClipboard(e, apiSecret);
   }, [copyToClipboard]);
 
+  // Rotating the platform API secret invalidates every existing bearer token, including this
+  // browser's. The new value is written back to local storage in the same step so the operator is
+  // not locked out, but other integrations must be updated by hand.
+  const [rotating, setRotating] = React.useState(false);
+  const [resetDone, setResetDone] = React.useState(false);
+  const [resetError, setResetError] = React.useState('');
+  const resetApiSecret = () => {
+    if (!window.confirm(t('openapi.secretResetConfirm'))) return;
+    setRotating(true);
+    setResetDone(false);
+    setResetError('');
+    axios.post('/terraform/v1/mgmt/secret/update', {}, {headers: Token.loadBearerHeader()})
+      .then(res => {
+        const next = res.data.data;
+        setAPISecret(next);
+        Token.updateBearer(next);
+        setResetDone(true);
+      })
+      .catch(e => setResetError(e?.response?.data?.message || e?.message || String(e)))
+      .finally(() => setRotating(false));
+  };
+
   const curlCode = `
 curl ${window.location.protocol}//${window.location.host}/terraform/v1/hooks/srs/secret/query \\
   -X POST -H 'Authorization: Bearer ${apiSecret}' \\
@@ -493,9 +515,16 @@ $.ajax({
               <Form.Text> * {t('openapi.secretTip')}</Form.Text>
               <Form.Control as="input" type='input' rows={1} defaultValue={apiSecret} readOnly={true} />
             </Form.Group>
-            <Button variant="primary" type="submit" onClick={(e) => copyApiSecret(e, apiSecret)}>
+            <Button variant="primary" type="submit" className="me-2" onClick={(e) => copyApiSecret(e, apiSecret)}>
               {t('openapi.secretCopy')}
             </Button>
+            <Button variant="outline-danger" type="button" disabled={rotating}
+              onClick={() => resetApiSecret()}>
+              {rotating ? t('openapi.secretResetting') : t('openapi.secretReset')}
+            </Button>
+            <Form.Text className="d-block mt-2 text-muted">{t('openapi.secretResetWarning')}</Form.Text>
+            {resetError && <Alert variant="danger" className="mt-2 mb-0">{resetError}</Alert>}
+            {resetDone && <Alert variant="success" className="mt-2 mb-0">{t('openapi.secretResetDone')}</Alert>}
           </Form>
         </Accordion.Body>
       </Accordion.Item>
