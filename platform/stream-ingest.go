@@ -91,6 +91,12 @@ func computeIngestRates(prev, cur ingestSample, dt time.Duration, sampleRate int
 	if dt < streamIngestMinWindow || prev.At == 0 {
 		return out
 	}
+	// A baseline captured before the publisher connected holds zeros; dividing across that gap
+	// makes a healthy 46.9/s stream read 39/s (measured with a source that started mid-window).
+	// Restart the baseline instead of counting idle time as missing packets.
+	if prev.Audio == 0 && prev.Video == 0 {
+		return out
+	}
 	secs := dt.Seconds()
 	if cur.Audio >= prev.Audio {
 		out.AudioRate = float64(cur.Audio-prev.Audio) / secs

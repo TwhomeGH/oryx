@@ -50,6 +50,12 @@ func TestComputeIngestRates(t *testing.T) {
 		t.Fatalf("counter reset must yield zero rates, got %+v", reset)
 	}
 
+	// A baseline captured before the publisher connected must not make the stream look short.
+	prePublish := computeIngestRates(ingestSample{At: 900}, cur, 60*time.Second, 48000, "LC")
+	if prePublish.AudioRate != 0 || prePublish.VideoRate != 0 {
+		t.Fatalf("pre-publish baseline must not produce a rate, got %+v", prePublish)
+	}
+
 	// Sub-60s windows are burst-prone on a real publisher; they must not produce a rate.
 	for _, d := range []time.Duration{20 * time.Second, 45 * time.Second} {
 		if short := computeIngestRates(prev, cur, d, 48000, "LC"); short.AudioRate != 0 {
