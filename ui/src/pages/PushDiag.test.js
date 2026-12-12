@@ -442,6 +442,9 @@ describe('PushDiag source timeline', () => {
 describe('PushDiag silent seconds row', () => {
   it('keeps the last occurrence instead of vanishing when the window recovers', () => {
     loadPage();
+    // Before any audio tag arrives the row must not fabricate an outage history.
+    expect(w.audioSilenceText(3, 5, Date.now())).toBe('尚未取得音訊');
+    w.state.firstAudioPts = 1000;
     const now = Date.now();
     const during = w.audioSilenceText(2, 5, now);
     expect(during).toContain('2 秒');

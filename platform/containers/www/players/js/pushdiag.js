@@ -976,6 +976,9 @@ function computeTimelineRate(firstTs, lastTs, firstWall, lastWall) {
 // row appear and disappear as the window slid, so the layout jumped and the value vanished before it
 // could be read. The row is now always rendered: current window plus the last occurrence and count.
 function audioSilenceText(zeros, samples, now) {
+  // Before the first audio tag the stream legitimately has no audio; counting those windows would
+  // fabricate an outage history at every start (observed: 11 events right after 開始分析).
+  if (state.firstAudioPts === null || state.firstAudioPts === undefined) return '尚未取得音訊';
   var s = state.audioSilence || (state.audioSilence = {events: 0, lastAt: null, active: false, lastSeconds: 0});
   if (zeros > 0) {
     if (!s.active) s.events++;
