@@ -50,6 +50,10 @@ def parse_args():
     p.add_argument("--pre", type=float, default=15.0, help="seconds of raw FLV to keep before an anomaly")
     p.add_argument("--post", type=float, default=10.0, help="seconds of raw FLV to keep after detection")
     p.add_argument("--out", default=".tmp/audio-watch", help="output directory for evidence")
+    p.add_argument("--connect-delay", type=float, default=0.0,
+                   help="wait this many seconds before connecting; use it to build a fresh-reader case "
+                        "that attaches mid-stream (default 0)")
+    p.add_argument("--label", default="", help="tag this run (e.g. long-lived / fresh) in outputs")
     p.add_argument("--app", default="live", help="app name for Oryx API correlation")
     p.add_argument("--stream", default="", help="stream name for Oryx API correlation")
     p.add_argument("--api-base", default="", help="Oryx base URL, e.g. http://localhost:882")
@@ -253,6 +257,9 @@ def dump_ring(ring, header, path):
 def main():
     args = parse_args()
     os.makedirs(args.out, exist_ok=True)
+    if args.connect_delay > 0:
+        print("waiting %.0fs before connecting (%s)" % (args.connect_delay, args.label or "run"))
+        time.sleep(args.connect_delay)
     started = time.time()
     tag = now_tag()
     expected = 48000 / AAC_FRAME_SAMPLES  # 46.875 for 48kHz AAC-LC
@@ -339,6 +346,7 @@ def main():
                 pass
 
     summary = {
+        "label": args.label,
         "url": args.url,
         "seconds": round(time.time() - started, 1),
         "windows": windows,

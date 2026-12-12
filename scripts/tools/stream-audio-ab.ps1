@@ -48,7 +48,8 @@ param(
     [string]$App = "live",
     [string]$Stream = "",
     [string]$ApiBase = "http://localhost:882",
-    [string]$Token = $env:ORYX_TOKEN
+    [string]$Token = $env:ORYX_TOKEN,
+    [int]$WaitForStreamSeconds = 600
 )
 
 $ErrorActionPreference = "Stop"
@@ -61,13 +62,14 @@ $freshDir = Join-Path $Out "fresh"
 New-Item -ItemType Directory -Force -Path $longDir, $freshDir | Out-Null
 
 function Start-Reader {
-    param([string]$Label, [string]$Dir, [int]$Delay)
+    param([string]$Label, [string]$Dir, [int]$Delay, [int]$Warmup, [int]$Seconds)
     $argv = @(
         $watch,
         "--url", $URL,
-        "--duration", "$Duration",
+        "--duration", "$Seconds",
         "--window", "10",
-        "--warmup", "15",
+        "--warmup", "$Warmup",
+        "--all-windows",
         "--pre", "15",
         "--post", "10",
         "--out", $Dir,
@@ -81,10 +83,25 @@ function Start-Reader {
     Start-Process -FilePath "python" -ArgumentList $argv -NoNewWindow -PassThru
 }
 
+# Wait for the publisher so the operator can start this script before going live. The long-lived
+# reader then attaches at the first moment the stream exists, which keeps its later windows free of
+# any "started late" bias.
+$deadline = (Get-Date).AddSeconds($WaitForStreamSeconds)
+while ($true) {
+    try {
+        $head = Invoke-WebRequest -Uri $URL -Method Head -UseBasicParsing -TimeoutSec 3
+        if ($head.StatusCode -eq 200) { break }
+    } catch { }
+    if ((Get-Date) -gt $deadline) {
+        throw "等待串流逾時（$WaitForStreamSeconds 秒）：$URL 仍無法讀取。請確認已推流，或加大 -WaitForStreamSeconds。"
+    }
+    Start-Sleep -Seconds 2
+}
+
 # Long-lived reader attaches first; the fresh reader attaches later, mid-stream.
-$long = Start-Reader -Label "long-lived" -Dir $longDir -Delay 0
+$long = Start-Reader -Label "long-lived" -Dir $longDir -Delay 0 -Warmup 15 -Seconds ($FreshAfterSeconds + $Duration)
 Write-Host ("long-lived reader pid={0}" -f $long.Id)
-$fresh = Start-Reader -Label "fresh" -Dir $freshDir -Delay $FreshAfterSeconds
+$fresh = Start-Reader -Label "fresh" -Dir $freshDir -Delay $FreshAfterSeconds -Warmup 0 -Seconds $Duration
 Write-Host ("fresh reader pid={0}, connects after {1}s" -f $fresh.Id, $FreshAfterSeconds)
 
 Wait-Process -Id $long.Id, $fresh.Id
