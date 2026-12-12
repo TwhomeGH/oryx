@@ -39,6 +39,8 @@ Label shown in the UI footer/version API (upstream or local), used with -SrsImag
 .PARAMETER AllowWhileLive
     允許在有直播中的流時仍然建置/部署（預設拒絕）。部署會重建容器，
     SRS 重啟使所有推流與觀眾斷線，且建置期間的 CPU 競爭可能造成來源端音訊斷格。
+.PARAMETER DryRun
+    只印出將執行的動作，不實際變更。
 .PARAMETER Help
     顯示說明。
 #>
