@@ -923,6 +923,46 @@ function recentMediaRates(kind) {
   return { rate: rate, sent: gapCount, ts: h[h.length - 1].ts };
 }
 
+// recentArrivalRates measures how fast tags are actually arriving at this reader. A fresh HTTP-FLV
+// consumer first drains SRS's GOP cache and consumer queue, so it can read more media seconds than
+// wall seconds; that is the reader catching up, not a fast source. Without this number the page
+// blamed the source for its own read-ahead (2026-12-13).
+function recentArrivalRates(kind) {
+  var audio = kind === 'audio';
+  var hist = audio ? (state.audioTsHistory || []) : (state.videoTsHistory || []);
+  var now = performance.now();
+  var h = hist.filter(function (x) { return x.wall >= now - 3000; });
+  if (h.length < 3) return { rate: 0, samples: h.length };
+  var span = (h[h.length - 1].wall - h[0].wall) / 1000;
+  if (span <= 0) return { rate: 0, samples: h.length };
+  return { rate: (h.length - 1) / span, samples: h.length };
+}
+
+// deliveryContentRatio > 1.05 means the reader is consuming faster than the media it carries, i.e.
+// it is draining a buffer. In that state media/wall says nothing about the source.
+function deliveryContentRatio(kind) {
+  var delivery = recentArrivalRates(kind).rate;
+  var content = recentMediaRates(kind).rate;
+  if (!delivery || !content) return null;
+  return delivery / content;
+}
+
+// recentTimelineRate is the sliding-window version of computeTimelineRate. The first-ever version
+// kept the initial cache offset forever, so a reader that attached mid-stream showed a permanently
+// faster timeline. Judging the last 10 seconds of arrivals removes that artifact.
+function recentTimelineRate(kind) {
+  var audio = kind === 'audio';
+  var hist = audio ? (state.audioTsHistory || []) : (state.videoTsHistory || []);
+  var now = performance.now();
+  var h = hist.filter(function (x) { return x.wall >= now - 10000; });
+  if (h.length < 4) return null;
+  var wall = (h[h.length - 1].wall - h[0].wall) / 1000;
+  if (wall < 5) return null;
+  var media = (h[h.length - 1].ts - h[0].ts) / 1000;
+  if (media <= 0) return null;
+  return media / wall;
+}
+
 function audioFrameRate() {
   if (!state.aacCfg) return 0;
   var divisor = (state.aacCfg.aot === 5 || state.aacCfg.aot === 29) ? 2048 : 1024;
@@ -1156,11 +1196,15 @@ function renderHealth() {
   var audioOnly = state.audioTags > 0 && state.videoTags === 0;
 
   if (elapsed > 3) {
-    // A fast source timeline is the one condition that makes the counters look fine while the
-    // viewer hears gaps, so it belongs in the prominent flags, not only in a layer.
-    var tl = computeTimelineRate(state.firstAudioPts, state.audioLastTs,
-      state.firstAudioWall, state.lastAudioWall);
-    if (tl !== null && tl > 1.05) flags.push(badge('badge-warn', '來源時間軸 ' + tl.toFixed(2) + '×'));
+    // Only judge the timeline once the reader has stopped draining its initial buffer. A fresh
+    // consumer reads faster than real time until SRS's cache is empty, which is not a source fault.
+    var dc = deliveryContentRatio('audio');
+    var tl = recentTimelineRate('audio');
+    if (dc !== null && dc > 1.05) {
+      flags.push(badge('badge-info', '讀取端追趕緩衝 ' + dc.toFixed(2) + '×'));
+    } else if (tl !== null && tl > 1.05) {
+      flags.push(badge('badge-warn', '交付時間軸 ' + tl.toFixed(2) + '×'));
+    }
     if (state.videoTags === 0 && state.audioTags === 0) flags.push(badge('badge-err', '無媒體封包'));
     else if (videoOnly) flags.push(badge('badge-warn', '只有影片'));
     else if (audioOnly) flags.push(badge('badge-warn', '只有音訊'));
@@ -1359,28 +1403,36 @@ function buildLayerDiag() {
     expected: 'publish active；60 秒窗接收音訊 ≈ 取樣率/1024；本頁量測 ≈ 接收',
     actual: l0actual, details: l0details });
 
-  // Layer 0b: source timeline rate. The packet counters can look healthy (46/s wall) while the
-  // timestamps run faster than the audio content they carry; a player following the timeline then
-  // underruns. This is the shape of the 2026-12-13 choppy-audio report.
-  var tlRate = computeTimelineRate(state.firstAudioPts, state.audioLastTs,
-    state.firstAudioWall, state.lastAudioWall);
+  // Layer 0b: delivery timeline. It is NOT the source timeline: a fresh HTTP-FLV consumer starts
+  // with SRS's GOP cache and consumer queue, so it can read more media seconds than wall seconds
+  // until it catches up. When delivery/content > 1.05 the window is marked as catch-up and the
+  // timing verdict is withheld instead of blaming the publisher.
+  var dcRatio = deliveryContentRatio('audio');
+  var tlRate = recentTimelineRate('audio');
   var tlVerdict = timelineVerdict(tlRate);
   var tlExpected = expectedAacFramesPerSec(state.aacCfg && state.aacCfg.sampleRate,
     (state.aacCfg && (state.aacCfg.aot === 5 || state.aacCfg.aot === 29)) ? 'HE' : 'LC');
   var tlAudioRate = recentMediaRates('audio').rate;
+  var tlDelivery = recentArrivalRates('audio').rate;
+  var catchingUp = dcRatio !== null && dcRatio > 1.05;
   layers.push({
-    name: '來源時間軸', status: tlRate === null ? 'pending' : tlVerdict.status,
-    expected: '媒體秒數 / 實際秒數 ≈ 1.00（±5%）',
-    actual: tlRate === null ? '累積中（需 10 秒）'
-      : ('時間軸 ' + tlRate.toFixed(2) + '×、音訊 ' +
-         (tlAudioRate > 0 ? tlAudioRate.toFixed(1) : '—') + ' 個/媒體秒（應 ' +
-         (tlExpected > 0 ? tlExpected.toFixed(1) : '—') + '）' +
-         (tlVerdict.note ? '；⚠ ' + tlVerdict.note : '')),
-    details: tlRate === null ? [] : [
-      '每個媒體秒只有 ' + (tlAudioRate > 0 ? tlAudioRate.toFixed(1) : '—') +
-        ' 個音訊封包，時間軸卻前進 ' + tlRate.toFixed(2) + ' 秒/實際秒' +
-        (tlRate > 1.05 ? '：下游會因為音訊內容不足而斷音' : ''),
-    ],
+    name: '交付時間軸', status: catchingUp ? 'pending' : (tlRate === null ? 'pending' : tlVerdict.status),
+    expected: '交付的媒體秒數 / 實際秒數 ≈ 1.00（±5%）；追趕緩衝時不判定',
+    actual: catchingUp
+      ? ('讀取端追趕緩衝：交付 ' + tlDelivery.toFixed(1) + '/秒 > 內容 ' +
+         (tlAudioRate > 0 ? tlAudioRate.toFixed(1) : '—') + '/秒，暫不判定來源')
+      : (tlRate === null ? '累積中（需 10 秒）'
+        : ('時間軸 ' + tlRate.toFixed(2) + '×、音訊 ' +
+           (tlAudioRate > 0 ? tlAudioRate.toFixed(1) : '—') + ' 個/媒體秒（應 ' +
+           (tlExpected > 0 ? tlExpected.toFixed(1) : '—') + '）' +
+           (tlVerdict.note ? '；⚠ ' + tlVerdict.note : ''))),
+    details: catchingUp
+      ? ['新連線會先讀 SRS 的 GOP cache／consumer queue；交付速率高於內容速率時，media/wall 不代表來源。']
+      : (tlRate === null ? [] : [
+        '每個媒體秒只有 ' + (tlAudioRate > 0 ? tlAudioRate.toFixed(1) : '—') +
+          ' 個音訊封包，交付時間軸卻前進 ' + tlRate.toFixed(2) + ' 秒/實際秒' +
+          (tlRate > 1.05 ? '：下游會因為音訊內容不足而斷音' : ''),
+      ]),
   });
 
   // Layer 1: HTTP-FLV transport. The receive buffer is also shown: if it keeps growing,

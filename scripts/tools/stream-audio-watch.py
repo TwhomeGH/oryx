@@ -59,6 +59,10 @@ def parse_args():
     p.add_argument("--max-gap-ms", type=int, default=1000, help="flag when an audio tag gap exceeds this")
     p.add_argument("--timeline", type=float, default=1.05, help="flag when media/wall exceeds this")
     p.add_argument("--all-windows", action="store_true", help="also write every window to windows.jsonl")
+    p.add_argument("--backlog-ratio", type=float, default=1.05,
+                   help="delivery/content ratio above which a window is treated as backlog catch-up (default 1.05)")
+    p.add_argument("--content-ratio", type=float, default=0.95,
+                   help="flag when content packets/media-second < ratio*expected (default 0.95)")
     p.add_argument("--insecure", action="store_true", help="skip TLS verification")
     return p.parse_args()
 
@@ -96,20 +100,31 @@ def parse_flv_header(stream):
 
 
 class Window:
-    """One measurement window: audio tag arrival, media gaps and timestamp rollbacks."""
+    """One measurement window.
+
+    Content and delivery are deliberately separate. Content is what the timestamps say (packet
+    spacing, gaps, rollbacks). Delivery is when the packets actually arrived (wall clock). A fresh
+    HTTP-FLV consumer first drains SRS's GOP cache and consumer queue, so it can read more media
+    seconds than wall seconds; that is a reader catching up, not a fast source. Judging the cadence
+    from media/wall alone produced exactly that false alarm, so delivery is reported as its own
+    number and a window is only judged on content when the two agree.
+    """
 
     def __init__(self):
         self.audio_pkts = 0
         self.audio_bytes = 0
         self.video_pkts = 0
         self.audio_pts = []
+        self.audio_arrivals = []
         self.rollbacks = []
         self.prev_audio_pts = None
 
-    def add_audio(self, pts_ms, size):
+    def add_audio(self, pts_ms, size, arrival=None):
         self.audio_pkts += 1
         self.audio_bytes += size
         self.audio_pts.append(pts_ms)
+        if arrival is not None:
+            self.audio_arrivals.append(arrival)
         if self.prev_audio_pts is not None and pts_ms < self.prev_audio_pts:
             self.rollbacks.append(self.prev_audio_pts - pts_ms)
         self.prev_audio_pts = pts_ms
@@ -138,22 +153,37 @@ class Window:
                 m["packetsPerMediaSec"] = round((len(self.audio_pts) - 1) / media, 2)
                 m["ratio"] = round(m["packetsPerMediaSec"] / expected_per_media_sec, 3) if expected_per_media_sec else 0
                 m["timeline"] = round(media / max(wall_seconds, 0.001), 3)
+
+        # Delivery rate is tags per wall second at the reader; content rate is those tags spread over
+        # their own timestamp span. When delivery > content the reader is draining a buffer.
+        if len(self.audio_arrivals) > 2 and len(self.audio_pts) > 2:
+            arrival_span = max(self.audio_arrivals) - min(self.audio_arrivals)
+            if arrival_span > 0:
+                m["deliveryPerSec"] = round((len(self.audio_arrivals) - 1) / arrival_span, 2)
+                media_span = (max(self.audio_pts) - min(self.audio_pts)) / 1000.0
+                if media_span > 0:
+                    m["contentPerSec"] = round((len(self.audio_pts) - 1) / media_span, 2)
+                    m["deliveryContentRatio"] = round((m["deliveryPerSec"] / m["contentPerSec"]), 3) if m["contentPerSec"] else 0
+
+        m["backlog"] = bool(m.get("deliveryContentRatio") and m["deliveryContentRatio"] > args.backlog_ratio)
         m["anomalies"] = judge(m, args)
         return m
 
 
 def judge(m, args):
-    """Return the anomaly codes for one window; empty means normal and is discarded."""
+    """Return anomaly codes for one window.
+
+    Only content-level findings are returned. A reader that is still draining SRS's cache shows
+    delivery > content; that must never be reported as a source fault, which is what the earlier
+    media/wall verdict did. Backlog windows are marked separately.
+    """
     out = []
-    if m["ratio"] and m["ratio"] < args.ratio:
+    if m["ratio"] and m["ratio"] < args.content_ratio:
         out.append("audio_ratio_low")
     if m["maxGapMs"] >= args.max_gap_ms:
         out.append("audio_gap")
     if m["ptsRollbacks"]:
         out.append("pts_rollback")
-    tl = m["timeline"]
-    if tl and (tl > args.timeline or tl < 1 / args.timeline):
-        out.append("timeline_rate")
     return out
 
 
@@ -249,7 +279,7 @@ def main():
         while ring and time.time() - ring[0][0] > ring_seconds:
             ring.popleft()
         if tag_type == 8 and len(body) >= 2 and (body[0] >> 4) == 10 and body[1] == 1:
-            window.add_audio(pts, size)
+            window.add_audio(pts, size, arrival=time.time())
         elif tag_type == 9:
             window.video_pkts += 1
 
@@ -313,7 +343,10 @@ def main():
         "seconds": round(time.time() - started, 1),
         "windows": windows,
         "anomalies": anomalies,
-        "thresholds": {"ratio": args.ratio, "maxGapMs": args.max_gap_ms, "timeline": args.timeline},
+        "thresholds": {"contentRatio": args.content_ratio, "maxGapMs": args.max_gap_ms,
+                       "backlogRatio": args.backlog_ratio},
+        "note": "content findings only; a window with deliveryContentRatio above backlogRatio is a "
+                "reader draining a buffer, not a fast source",
     }
     path = os.path.join(args.out, "summary-%s.json" % tag)
     with open(path, "w", encoding="utf-8") as f:

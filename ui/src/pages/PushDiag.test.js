@@ -419,6 +419,38 @@ describe('PushDiag ingest attribution', () => {
   });
 });
 
+describe('PushDiag delivery timeline', () => {
+  // A fresh HTTP-FLV consumer drains SRS's GOP cache, so it reads more media seconds than wall
+  // seconds. That must be reported as catch-up, never as a fast source (2026-12-13 false alarm).
+  it('detects a reader catching up on the cache instead of blaming the source', () => {
+    loadPage();
+    const now = w.performance.now();
+    const hist = [];
+    for (let i = 0; i < 60; i++) {
+      // 21.33ms of media per tag, but tags arrive every 10ms of wall time while draining cache.
+      hist.push({ts: 1000 + i * 21.333, wall: now - 3000 + i * 10});
+    }
+    w.state.audioTsHistory = hist;
+    w.state.audioLastTs = hist[hist.length - 1].ts;
+    const ratio = w.deliveryContentRatio('audio');
+    expect(ratio).toBeGreaterThan(1.05);
+  });
+
+  it('reports roughly 1.0 when delivery matches the media it carries', () => {
+    loadPage();
+    const now = w.performance.now();
+    const hist = [];
+    for (let i = 0; i < 60; i++) {
+      hist.push({ts: 1000 + i * 21.333, wall: now - 3000 + i * 21.333});
+    }
+    w.state.audioTsHistory = hist;
+    w.state.audioLastTs = hist[hist.length - 1].ts;
+    const ratio = w.deliveryContentRatio('audio');
+    expect(ratio).toBeGreaterThan(0.9);
+    expect(ratio).toBeLessThan(1.1);
+  });
+});
+
 describe('PushDiag source timeline', () => {
   it('flags a timestamp timeline that runs faster than the audio content', () => {
     loadPage();
