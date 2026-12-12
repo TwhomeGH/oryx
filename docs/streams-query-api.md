@@ -156,3 +156,26 @@ SRS 的 `clients[].alive` 是**這條推流 TCP 連線**的秒數，推流端每
 | `/terraform/v1/mgmt/streams/query` | 查詢活躍串流（本文） |
 | `/terraform/v1/mgmt/streams/fps` | 探測單路推流的實測 FPS、jitter 與波動標記（用 ffprobe 開真實 RTMP player，取樣固定 3 秒時間窗 `-read_intervals %+3`，非固定幀數，故探測延遲與幀率無關）；**2026-09 起三層節流**：Redis 快取（成功 8s / 失敗退避 10s）+ 同 stream singleflight + 全局限流序列化（同時只跑 1 支 ffprobe，limiter 忙碌時回傳 stale 值不排隊）。前端基於每路 stream 自己的滾動基準顯示，並推算預期幀間隔區間作參考；console 只在 Streams tab 啟用且頁面可見時輪詢（每路 ≥10s 一次）。**探測失敗一律回 `code:0` 並帶 `available:false`**（失敗不是伺服器錯誤）：`reason` 為 `timeout`（7 秒 deadline 或 ffprobe 讀取逾時）/ `no-frames` / `failed`，`error` 為 ffprobe 的原始訊息；成功則 `available:true` 並附 `fps`、`jitter_ms`、`abnormal`。探測使用 `context.WithoutCancel` 脫離請求生命週期（關閉分頁不會 SIGKILL ffprobe），並以 `-rw_timeout 4s` 讓 ffprobe 自己回報讀取逾時。錯誤原因以 `fmt.Errorf("%w")` 包裝保留——`go-oryx-lib/errors.Wrapf` 不實作 `Unwrap`，用它會讓 timeout 被降級成 failed。 |
 | `/terraform/v1/mgmt/streams/kickoff` | 強制斷開某路串連（本就支援 vhost/app/stream 定位） |
+
+## ingest：來源實際送達速率
+
+`streams/query` 另外回傳 `ingest` 陣列，用 SRS 的累積計數器取樣（每 4 秒以上一個窗）算出**來源實際送進 Oryx 的速率**，而不是 App 自報的數字：
+
+| 欄位 | 意義 |
+| --- | --- |
+| `stream` | `app/stream` |
+| `audioPerSec` | 音訊封包到達率（每秒） |
+| `expectedAudioPerSec` | 依串流自身取樣率與 AOT 推算的應有速率（48kHz AAC-LC = 46.875/s，HE-AAC = 23.4/s） |
+| `audioRatio` | `audioPerSec / expectedAudioPerSec`；低於 0.95 會在影片流詳情標黃 |
+| `videoPerSec` | 視訊封包到達率 |
+| `recvKbps` | 來源位元率（kbps） |
+
+判讀：
+
+| 現象 | 結論 |
+| --- | --- |
+| `audioRatio` ≈ 1 | 來源送到 Oryx 的音訊速率正常 |
+| `audioRatio` < 0.95 且 RTMP／HTTP-FLV 消費者量到的速率相同 | 缺口在來源端（App 的 RTMP 送出量少於它自報的影格數），不在 Oryx 後段 |
+| SRS 計數器正常但消費者偏低 | 才是 SRS 之後（queue 或代理）的問題 |
+
+2026-12-12 校準：以已知 46.88/s 的合成來源驗證，SRS 計數器讀到 47.5/s、消費者讀到 46.88/s，誤差約 1.3%，因此計數器可用於判斷來源端是否少送。

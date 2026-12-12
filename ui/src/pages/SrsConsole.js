@@ -463,6 +463,9 @@ function SrsStreams({handleError, initialFps, active}) {
   // Continuous stream time comes from the platform's lifecycle events, because SRS clients[].alive
   // restarts on every republish (a 1s reconnect would otherwise look like a brand new stream).
   const [uptimes, setUptimes] = React.useState({});
+  // Ingest rates come from the platform (SRS counters sampled over a window), so a source that
+  // sends fewer AAC frames than its own log claims is visible at the ingress boundary.
+  const [ingests, setIngests] = React.useState({});
   const streamsRef = React.useRef([]);
   // Tracks the last time each stream's video_frames counter advanced. A publisher can stay
   // connected while producing no frames at all (paused encoder, stalled app), which looks
@@ -498,6 +501,9 @@ function SrsStreams({handleError, initialFps, active}) {
             const map = {};
             (res.data?.data?.uptime || []).forEach((u) => { map[u.stream] = u; });
             setUptimes(map);
+            const ing = {};
+            (res.data?.data?.ingest || []).forEach((i) => { ing[i.stream] = i; });
+            setIngests(ing);
           })
           // Uptime is an enhancement: a failure must not break the stream table.
           .catch(() => {});
@@ -732,6 +738,25 @@ function SrsStreams({handleError, initialFps, active}) {
                           <span title={t('console.streamForHint')}>
                             {t('console.streamFor')}: {fmtSec(sec)}
                             {up.reconnects > 0 && `（${t('console.reconnectTimes', {count: up.reconnects})}）`}
+                          </span>
+                        );
+                      })()}
+                      {(() => {
+                        const ing = ingests[`${s.app}/${s.name}`];
+                        if (!ing || (!ing.audioPerSec && !ing.videoPerSec)) return null;
+                        const low = ing.expectedAudioPerSec > 0 && ing.audioRatio > 0 && ing.audioRatio < 0.95;
+                        return (
+                          <span className={low ? 'text-warning' : ''}>
+                            {t('console.ingestAudio', {
+                              rate: Number(ing.audioPerSec || 0).toFixed(1),
+                              expected: Number(ing.expectedAudioPerSec || 0).toFixed(1),
+                              pct: Math.round((ing.audioRatio || 0) * 100),
+                            })}
+                            {' · '}
+                            {t('console.ingestVideo', {rate: Number(ing.videoPerSec || 0).toFixed(1)})}
+                            {' · '}
+                            {t('console.ingestKbps', {kbps: Math.round(ing.recvKbps || 0)})}
+                            {low && ' ⚠'}
                           </span>
                         );
                       })()}

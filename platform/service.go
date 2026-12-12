@@ -2105,13 +2105,18 @@ func handleMgmtStreamsQuery(ctx context.Context, handler *http.ServeMux) {
 			// for "how long has this stream been up".
 			uptime := computeStreamUptime(events)
 
+			// Ingest rates: cumulative SRS counters sampled over a window, so "the App says 47/s
+			// but Oryx only shows 37/s" becomes measurable at the boundary instead of inferred.
+			ingest := queryStreamIngest(ctx)
+
 			ohttp.WriteData(ctx, w, r, &struct {
 				Streams      []*SrsStream        `json:"streams"`
 				Events       []map[string]string `json:"events"`
 				ViewerEvents []map[string]string `json:"viewerEvents"`
 				Uptime       []*StreamUptime     `json:"uptime"`
+				Ingest       []*StreamIngest     `json:"ingest"`
 			}{
-				streamObjects, events, viewerEvents, uptime,
+				streamObjects, events, viewerEvents, uptime, ingest,
 			})
 			logger.Tf(ctx, "query streams ok, streams=%v", len(streamObjects))
 			return nil
