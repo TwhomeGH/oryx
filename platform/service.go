@@ -2173,7 +2173,12 @@ func handleMgmtStreamsQuery(ctx context.Context, handler *http.ServeMux) {
 
 			apiSecret := envApiSecret()
 			if err := Authenticate(ctx, apiSecret, token, r.Header); err != nil {
-				return errors.Wrapf(err, "authenticate")
+				// This handler authenticates twice (middleware and here); without the same
+				// diagnostic fallback, a valid read-only token would pass the middleware and then
+				// be rejected as an invalid bearer token.
+				if derr := verifyDiagToken(ctx, requestBearerToken(r, token), r.URL.Path, "", requestIP(r)); derr != nil {
+					return errors.Wrapf(err, "authenticate")
+				}
 			}
 
 			var streamObjects []*SrsStream
@@ -2242,11 +2247,11 @@ func handleMgmtStreamsQuery(ctx context.Context, handler *http.ServeMux) {
 			}
 
 			ohttp.WriteData(ctx, w, r, &struct {
-				Streams      []*SrsStream        `json:"streams"`
-				Events       []map[string]string `json:"events"`
-				ViewerEvents []map[string]string `json:"viewerEvents"`
-				Uptime       []*StreamUptime     `json:"uptime"`
-				Ingest       []*StreamIngest     `json:"ingest"`
+				Streams       []*SrsStream         `json:"streams"`
+				Events        []map[string]string  `json:"events"`
+				ViewerEvents  []map[string]string  `json:"viewerEvents"`
+				Uptime        []*StreamUptime      `json:"uptime"`
+				Ingest        []*StreamIngest      `json:"ingest"`
 				IngestHistory []*StreamIngestPoint `json:"ingestHistory,omitempty"`
 			}{
 				streamObjects, events, viewerEvents, uptime, ingest, ingestHistory,
@@ -2759,7 +2764,11 @@ func handleMgmtRedisQuery(ctx context.Context, handler *http.ServeMux) {
 				return errors.Wrapf(err, "parse body")
 			}
 			if err := Authenticate(ctx, envApiSecret(), token, r.Header); err != nil {
-				return errors.Wrapf(err, "authenticate")
+				// Same double-auth situation as streams/query: accept a read-only diagnostic token
+				// here too, otherwise the card is unusable from a diagnostic session.
+				if derr := verifyDiagToken(ctx, requestBearerToken(r, token), r.URL.Path, "", requestIP(r)); derr != nil {
+					return errors.Wrapf(err, "authenticate")
+				}
 			}
 
 			res := map[string]interface{}{}
