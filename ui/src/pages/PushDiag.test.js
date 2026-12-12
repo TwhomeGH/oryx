@@ -444,8 +444,15 @@ describe('PushDiag silent seconds row', () => {
     loadPage();
     // Before any audio tag arrives the row must not fabricate an outage history.
     expect(w.audioSilenceText(3, 5, Date.now())).toBe('尚未取得音訊');
+    // Nor may the pre-audio seconds inside the window count as silence.
     w.state.firstAudioPts = 1000;
-    const now = Date.now();
+    w.state.firstAudioWall = Date.now();
+    expect(w.audioSilenceText(4, 5, Date.now() + 1000)).toBe('量測中（近 5 秒）');
+    w.state.firstAudioPts = null;
+    w.state.firstAudioWall = null;
+    w.state.firstAudioPts = 1000;
+    w.state.firstAudioWall = Date.now();
+    const now = Date.now() + 6000;  // past the 5s warm-up, so the pre-audio seconds are excluded
     const during = w.audioSilenceText(2, 5, now);
     expect(during).toContain('2 秒');
     expect(during).toContain('⚠');

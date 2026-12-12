@@ -979,6 +979,13 @@ function audioSilenceText(zeros, samples, now) {
   // Before the first audio tag the stream legitimately has no audio; counting those windows would
   // fabricate an outage history at every start (observed: 11 events right after 開始分析).
   if (state.firstAudioPts === null || state.firstAudioPts === undefined) return '尚未取得音訊';
+  // The 5s window still holds the seconds before the first audio tag; counting those would report a
+  // synthetic outage at every start (observed: 4 秒 / 累計 1 次 immediately after connect).
+  var nowMs = now || Date.now();
+  if (state.firstAudioWall !== null && state.firstAudioWall !== undefined &&
+      nowMs - state.firstAudioWall < 5000) {
+    return '量測中（近 5 秒）';
+  }
   var s = state.audioSilence || (state.audioSilence = {events: 0, lastAt: null, active: false, lastSeconds: 0});
   if (zeros > 0) {
     if (!s.active) s.events++;
