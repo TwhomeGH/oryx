@@ -430,6 +430,13 @@ describe('PushDiag source timeline', () => {
     expect(w.timelineVerdict(0.90).status).toBe('warn');
     expect(w.timelineVerdict(null).status).toBe('pending');
   });
+  it('measures the timeline from the audio tag arrivals, not analysis start', () => {
+    loadPage();
+    expect(w.computeTimelineRate(1000, 14000, 0, 10000)).toBeCloseTo(1.3, 3);
+    expect(w.computeTimelineRate(1000, 11000, 0, 10000)).toBeCloseTo(1.0, 3);
+    expect(w.computeTimelineRate(1000, 6000, 0, 5000)).toBe(null);
+    expect(w.computeTimelineRate(null, 6000, 0, 20000)).toBe(null);
+  });
 });
 
 describe('PushDiag silent seconds row', () => {

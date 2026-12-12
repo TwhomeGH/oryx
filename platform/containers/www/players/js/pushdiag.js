@@ -791,7 +791,11 @@ function handleTag(type, ts, data) {
       }
     }
     if (isAudioFrame) {
-      if (state.firstAudioPts === undefined || state.firstAudioPts === null) state.firstAudioPts = ts;
+      if (state.firstAudioPts === undefined || state.firstAudioPts === null) {
+        state.firstAudioPts = ts;
+        state.firstAudioWall = performance.now();
+      }
+      state.lastAudioWall = performance.now();
       state.audioTsHistory.push({ ts: ts, wall: performance.now() });
       if (state.audioTsHistory.length > 600) state.audioTsHistory.shift();
       state.audioLastTs = ts;
@@ -951,6 +955,21 @@ function recentAudioKbps() {
     samples: series.length,
     zeros: zeros,
   };
+}
+
+// computeTimelineRate compares the media span between the first and last audio tags with the wall
+// span between their arrivals, so startup latency and render lag cannot dilute it. It must be >= 10s
+// of wall time: a short window is dominated by jitter.
+function computeTimelineRate(firstTs, lastTs, firstWall, lastWall) {
+  if (firstTs === null || firstTs === undefined || lastTs === null || lastTs === undefined ||
+      firstWall === null || firstWall === undefined || lastWall === null || lastWall === undefined) {
+    return null;
+  }
+  var wall = (lastWall - firstWall) / 1000;
+  if (wall < 10) return null;
+  var media = (lastTs - firstTs) / 1000;
+  if (media <= 0) return null;
+  return media / wall;
 }
 
 // audioSilenceText keeps the "silent seconds" row honest over time. The 5s window used to make the
@@ -1118,11 +1137,9 @@ function renderHealth() {
   if (elapsed > 3) {
     // A fast source timeline is the one condition that makes the counters look fine while the
     // viewer hears gaps, so it belongs in the prominent flags, not only in a layer.
-    if (state.firstAudioPts !== null && state.firstAudioPts !== undefined &&
-        state.audioLastTs !== null && state.audioLastTs !== undefined) {
-      var tl = ((state.audioLastTs - state.firstAudioPts) / 1000) / Math.max(elapsed, 1);
-      if (tl > 1.05) flags.push(badge('badge-warn', '來源時間軸 ' + tl.toFixed(2) + '×'));
-    }
+    var tl = computeTimelineRate(state.firstAudioPts, state.audioLastTs,
+      state.firstAudioWall, state.lastAudioWall);
+    if (tl !== null && tl > 1.05) flags.push(badge('badge-warn', '來源時間軸 ' + tl.toFixed(2) + '×'));
     if (state.videoTags === 0 && state.audioTags === 0) flags.push(badge('badge-err', '無媒體封包'));
     else if (videoOnly) flags.push(badge('badge-warn', '只有影片'));
     else if (audioOnly) flags.push(badge('badge-warn', '只有音訊'));
@@ -1324,12 +1341,8 @@ function buildLayerDiag() {
   // Layer 0b: source timeline rate. The packet counters can look healthy (46/s wall) while the
   // timestamps run faster than the audio content they carry; a player following the timeline then
   // underruns. This is the shape of the 2026-12-13 choppy-audio report.
-  var tlElapsed = state.running && state.startTime ? (performance.now() - state.startTime) / 1000 : 0;
-  var tlRate = null;
-  if (state.firstAudioPts !== null && state.firstAudioPts !== undefined &&
-      state.audioLastTs !== null && state.audioLastTs !== undefined && tlElapsed >= 10) {
-    tlRate = ((state.audioLastTs - state.firstAudioPts) / 1000) / tlElapsed;
-  }
+  var tlRate = computeTimelineRate(state.firstAudioPts, state.audioLastTs,
+    state.firstAudioWall, state.lastAudioWall);
   var tlVerdict = timelineVerdict(tlRate);
   var tlExpected = expectedAacFramesPerSec(state.aacCfg && state.aacCfg.sampleRate,
     (state.aacCfg && (state.aacCfg.aot === 5 || state.aacCfg.aot === 29)) ? 'HE' : 'LC');
@@ -2479,6 +2492,8 @@ function resetState() {
   state.videoTsHistory = [];
     state.audioTsHistory = [];
   state.firstAudioPts = null;
+  state.firstAudioWall = null;
+  state.lastAudioWall = null;
   state.audioSilence = {events: 0, lastAt: null, active: false, lastSeconds: 0};
   state.fpsSamples = [];
   state.offsetSamples = [];
