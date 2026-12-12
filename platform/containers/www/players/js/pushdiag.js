@@ -953,6 +953,28 @@ function recentAudioKbps() {
   };
 }
 
+// audioSilenceText keeps the "silent seconds" row honest over time. The 5s window used to make the
+// row appear and disappear as the window slid, so the layout jumped and the value vanished before it
+// could be read. The row is now always rendered: current window plus the last occurrence and count.
+function audioSilenceText(zeros, samples, now) {
+  var s = state.audioSilence || (state.audioSilence = {events: 0, lastAt: null, active: false, lastSeconds: 0});
+  if (zeros > 0) {
+    if (!s.active) s.events++;
+    s.active = true;
+    s.lastAt = now || Date.now();
+    if (zeros > s.lastSeconds) s.lastSeconds = zeros;
+  } else {
+    s.active = false;
+  }
+  var window = '（近 ' + (samples || 5) + ' 秒）';
+  if (zeros > 0) return zeros + ' 秒' + window + ' ⚠';
+  if (s.events > 0) {
+    var at = s.lastAt ? new Date(s.lastAt).toLocaleTimeString() : '—';
+    return '0 秒' + window + ' · 最近 ' + at + '（' + s.lastSeconds + ' 秒，累計 ' + s.events + ' 次）';
+  }
+  return '0 秒' + window;
+}
+
 // Audio tag interval distribution over the last 3 seconds of media time. The average rate hides a
 // gap: 46.9/s over 3s still passes with one 500ms hole. Drops are counted against 1.5x the frame
 // duration implied by the AAC sample rate.
@@ -1047,9 +1069,7 @@ function renderAudioCard() {
     rows.push(infoRow('位元率', br.mean > 0
       ? br.mean + ' kbps（近 ' + br.samples + ' 秒 ' + br.min + '–' + br.max + '，σ ' + br.sd.toFixed(1) + '）'
       : '—'));
-    if (br.zeros > 0) {
-      rows.push(infoRow('無音訊秒數', '近 ' + br.samples + ' 秒有 ' + br.zeros + ' 秒沒有任何音訊 tag ⚠'));
-    }
+    rows.push(infoRow('無音訊秒數', audioSilenceText(br.zeros, br.samples)));
 
     var ist = audioIntervalStats(targetFps);
     if (ist) {
@@ -2459,6 +2479,7 @@ function resetState() {
   state.videoTsHistory = [];
     state.audioTsHistory = [];
   state.firstAudioPts = null;
+  state.audioSilence = {events: 0, lastAt: null, active: false, lastSeconds: 0};
   state.fpsSamples = [];
   state.offsetSamples = [];
   state._lastVct = null;

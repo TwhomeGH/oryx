@@ -431,3 +431,28 @@ describe('PushDiag source timeline', () => {
     expect(w.timelineVerdict(null).status).toBe('pending');
   });
 });
+
+describe('PushDiag silent seconds row', () => {
+  it('keeps the last occurrence instead of vanishing when the window recovers', () => {
+    loadPage();
+    const now = Date.now();
+    const during = w.audioSilenceText(2, 5, now);
+    expect(during).toContain('2 秒');
+    expect(during).toContain('⚠');
+
+    const after = w.audioSilenceText(0, 5, now);
+    expect(after).toContain('0 秒');
+    expect(after).toContain('最近');
+    expect(after).toContain('累計 1 次');
+
+    // Another clean window must not increment the event count or drop the history.
+    const again = w.audioSilenceText(0, 5, now);
+    expect(again).toContain('累計 1 次');
+
+    // A new outage increments it, and the row remains present (always rendered by the card).
+    const second = w.audioSilenceText(1, 5, now + 1000);
+    expect(second).toContain('1 秒');
+    const afterSecond = w.audioSilenceText(0, 5, now + 2000);
+    expect(afterSecond).toContain('累計 2 次');
+  });
+});
