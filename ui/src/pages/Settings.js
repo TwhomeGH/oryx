@@ -451,6 +451,42 @@ function SettingOpenApi({ copyToClipboard }) {
   // Rotating the platform API secret invalidates every existing bearer token, including this
   // browser's. The new value is written back to local storage in the same step so the operator is
   // not locked out, but other integrations must be updated by hand.
+  // Diagnostic tokens: short-lived, read-only credentials for local scripts and other agents, so
+  // the root secret does not have to be handed out for an investigation.
+  const [diagTokens, setDiagTokens] = React.useState([]);
+  const [diagToken, setDiagToken] = React.useState('');
+  const [diagTTL, setDiagTTL] = React.useState('30');
+  const [diagNote, setDiagNote] = React.useState('');
+  const [diagBusy, setDiagBusy] = React.useState(false);
+  const [diagError, setDiagError] = React.useState('');
+  const loadDiagTokens = () => {
+    axios.post('/terraform/v1/mgmt/diag/token/list', {}, {headers: Token.loadBearerHeader()})
+      .then(res => setDiagTokens(res.data?.data?.tokens || []))
+      .catch(() => {});
+  };
+  React.useEffect(() => { loadDiagTokens(); }, []);
+  const createDiagToken = () => {
+    setDiagBusy(true);
+    setDiagError('');
+    setDiagToken('');
+    axios.post('/terraform/v1/mgmt/diag/token',
+      {ttlMinutes: Number(diagTTL), note: diagNote}, {headers: Token.loadBearerHeader()})
+      .then(res => {
+        setDiagToken(res.data?.data?.token || '');
+        setDiagNote('');
+        loadDiagTokens();
+      })
+      .catch(e => setDiagError(e?.response?.data?.message || e?.message || String(e)))
+      .finally(() => setDiagBusy(false));
+  };
+  const revokeDiagToken = (id) => {
+    const body = id ? {id} : {all: true};
+    if (!window.confirm(id ? t('openapi.diagRevokeConfirm') : t('openapi.diagRevokeAllConfirm'))) return;
+    axios.post('/terraform/v1/mgmt/diag/token/revoke', body, {headers: Token.loadBearerHeader()})
+      .then(() => loadDiagTokens())
+      .catch(e => setDiagError(e?.response?.data?.message || e?.message || String(e)));
+  };
+
   const [rotating, setRotating] = React.useState(false);
   const [resetDone, setResetDone] = React.useState(false);
   const [resetError, setResetError] = React.useState('');
@@ -525,6 +561,79 @@ $.ajax({
             <Form.Text className="d-block mt-2 text-muted">{t('openapi.secretResetWarning')}</Form.Text>
             {resetError && <Alert variant="danger" className="mt-2 mb-0">{resetError}</Alert>}
             {resetDone && <Alert variant="success" className="mt-2 mb-0">{t('openapi.secretResetDone')}</Alert>}
+
+            <hr />
+            <h6>{t('openapi.diagTitle')}</h6>
+            <div className="text-muted small mb-2">{t('openapi.diagHint')}</div>
+            <Row className="g-2 align-items-end">
+              <Col xs="auto">
+                <Form.Label className="small mb-1">{t('openapi.diagTTL')}</Form.Label>
+                <Form.Select size="sm" value={diagTTL} onChange={(e) => setDiagTTL(e.target.value)}>
+                  <option value="5">5</option>
+                  <option value="15">15</option>
+                  <option value="30">30</option>
+                  <option value="60">60</option>
+                  <option value="120">120</option>
+                </Form.Select>
+              </Col>
+              <Col>
+                <Form.Label className="small mb-1">{t('openapi.diagNote')}</Form.Label>
+                <Form.Control size="sm" type="text" value={diagNote} maxLength={120}
+                  placeholder={t('openapi.diagNotePlaceholder')}
+                  onChange={(e) => setDiagNote(e.target.value)} />
+              </Col>
+              <Col xs="auto">
+                <Button size="sm" variant="primary" disabled={diagBusy} onClick={createDiagToken}>
+                  {diagBusy ? t('openapi.diagCreating') : t('openapi.diagCreate')}
+                </Button>
+              </Col>
+            </Row>
+            {diagError && <Alert variant="danger" className="mt-2 mb-0">{diagError}</Alert>}
+            {diagToken && (
+              <Alert variant="success" className="mt-2 mb-0">
+                <div className="small mb-1">{t('openapi.diagTokenOnce')}</div>
+                <code style={{wordBreak: 'break-all'}}>{diagToken}</code>
+                <div className="mt-2">
+                  <Button size="sm" variant="outline-success"
+                    onClick={(e) => copyToClipboard(e, diagToken)}>{t('openapi.secretCopy')}</Button>
+                </div>
+              </Alert>
+            )}
+            <Table size="sm" className="mt-3 mb-1 align-middle">
+              <thead>
+                <tr>
+                  <th>{t('openapi.diagColID')}</th>
+                  <th>{t('openapi.diagColNote')}</th>
+                  <th>{t('openapi.diagColExpires')}</th>
+                  <th>{t('openapi.diagColUses')}</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {diagTokens.length === 0 && (
+                  <tr><td colSpan={5} className="text-muted small">{t('openapi.diagEmpty')}</td></tr>
+                )}
+                {diagTokens.map((d) => (
+                  <tr key={d.id} className="small">
+                    <td><code>{d.id}</code></td>
+                    <td>{d.note || '—'}</td>
+                    <td>{d.expiresAt ? new Date(d.expiresAt).toLocaleString() : '—'}
+                      {!d.active && <Badge bg="secondary" className="ms-1">{t('openapi.diagExpired')}</Badge>}</td>
+                    <td>{d.uses || 0}</td>
+                    <td className="text-nowrap">
+                      <Button size="sm" variant="outline-danger" onClick={() => revokeDiagToken(d.id)}>
+                        {t('openapi.diagRevoke')}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+            {diagTokens.length > 0 && (
+              <Button size="sm" variant="outline-secondary" onClick={() => revokeDiagToken('')}>
+                {t('openapi.diagRevokeAll')}
+              </Button>
+            )}
           </Form>
         </Accordion.Body>
       </Accordion.Item>

@@ -201,3 +201,48 @@ ohttp.WriteError(ctx, w, r, &httpError{err: err, status: http.StatusUnauthorized
 **Redis 是權威來源**：環境變數 `SRS_PLATFORM_SECRET` 只在第一次啟動、Redis 尚無值時當種子。之後每次啟動都以 Redis 的值覆寫 env，所以從介面輪替不會在重啟後被舊的 env 種子蓋回去。
 
 注意：舊值在回應回傳前就失效，任何使用舊值的腳本、API 用戶端或外部整合都必須同步更新；輪替不會影響正在進行的串流或轉播。
+
+## 診斷 token（短效、唯讀）
+
+平台原本只有一把永久 root secret：要讓本機腳本或其他代理程式查診斷資料，就必須交出完整權限、而且只能靠整把輪替來撤銷。診斷 token 補上這個缺口。
+
+| 端點 | 用途 |
+| --- | --- |
+| `POST /terraform/v1/mgmt/diag/token` | 產生 token（需 root secret）；body `{ttlMinutes, note}` |
+| `POST /terraform/v1/mgmt/diag/token/list` | 列出 token（不含值）與最近使用紀錄 |
+| `POST /terraform/v1/mgmt/diag/token/revoke` | 撤銷單筆 `{id}` 或全部 `{all:true}` |
+
+| 性質 | 內容 |
+| --- | --- |
+| 格式 | `diag-v1-<32 hex>` |
+| 儲存 | Redis `SRS_DIAG_TOKENS`，只存 SHA-256，不存明文 |
+| 有效期 | 5–120 分鐘（預設 30），每次請求都檢查 |
+| 權限 | **唯讀白名單**，見下；其他一律拒絕 |
+| 撤銷 | 單筆或全部；撤銷後立刻失效 |
+| 稽核 | `SRS_DIAG_TOKEN_USES`（最近 200 筆）：時間、token id、路徑、action、來源 IP |
+| 顯示 | 只在產生時回傳一次；設定頁可複製 |
+
+### 唯讀白名單
+
+- `mgmt/streams/query`、`mgmt/streams/fps`
+- `mgmt/disk/query`、`mgmt/gpu/query`、`mgmt/srs/health/query`、`mgmt/record/query`、`mgmt/rtc/query`、`mgmt/redis/query`、`mgmt/callback/query`、`mgmt/versions`
+- `ffmpeg/forward/streams`
+- `ffmpeg/forward/secret` 的 `query`、`alerts`、`metrics`、`sessions`、`origin`、`timing`
+
+明確拒絕：`secret/query|update`、`diag/token*`、所有設定 update、`forward` 的 `update|delete|end|toggle|alerts-ack`。
+
+### 使用範例
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:882/terraform/v1/mgmt/diag/token \
+  -H "Authorization: Bearer $ROOT_SECRET" -H 'Content-Type: application/json' \
+  -d '{"ttlMinutes":30,"note":"audio diagnosis"}' | jq -r .data.token)
+
+curl -s -X POST http://localhost:882/terraform/v1/mgmt/streams/query \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"app":"live","stream":"livestream"}'
+```
+
+### 為什麼不用 loopback 判斷
+
+平台在容器內，host 經 `-p 2022:2022` 進來的來源位址是 Docker gateway（例如 `172.18.0.1`），不是 `127.0.0.1`；放行這個位址等於放行整台 host 與同 bridge 的容器，而真正的 loopback 只有容器內行程可達。token 機制不依賴網路拓樸，也能稽核與個別撤銷。

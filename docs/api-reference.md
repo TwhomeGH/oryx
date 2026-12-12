@@ -4,7 +4,7 @@
 >
 > 更新：`python scripts/tools/gen-api-reference.py`；CI 以 `--check` 驗證是否過期。
 
-共 **150** 個 `/terraform/v1` 端點。認證欄位：
+共 **153** 個 `/terraform/v1` 端點。認證欄位：
 
 | 值 | 意義 |
 | --- | --- |
@@ -14,7 +14,7 @@
 
 動作欄位列出該處理函式 `switch action` 的分支值；`單一` 表示該端點沒有 action 分支。
 
-說明取自處理函式的註解；沒有註解時由路徑推導中文標籤（例：`mgmt/gpu/query` → GPU · 查詢），所以不會出現空白列。目前 **130** 個是推導標籤、**20** 個有散文說明。
+說明取自處理函式的註解；沒有註解時由路徑推導中文標籤（例：`mgmt/gpu/query` → GPU · 查詢），所以不會出現空白列。目前 **133** 個是推導標籤、**20** 個有散文說明。
 
 ## ai（21）
 
@@ -155,7 +155,7 @@
 | `/terraform/v1/live/room/remove` | 單一 | body token | 直播 · 直播間 · 移除 | | `handleLiveRoomService`（live-room.go） |
 | `/terraform/v1/live/room/update` | 單一 | body token | 直播 · 直播間 · 更新 | | `handleLiveRoomService`（live-room.go） |
 
-## mgmt（48）
+## mgmt（51）
 
 | 端點 | 動作 | 認證 | 說明 | 文件 | 實作 |
 | --- | --- | --- | --- | --- | --- |
@@ -168,6 +168,9 @@
 | `/terraform/v1/mgmt/cert/query` | 單一 | body token | 憑證 · 查詢 | | `handleMgmtCertQuery`（service.go） |
 | `/terraform/v1/mgmt/check` | 單一 | — | 檢查 | `api-auth-architecture.md` | `handleMgmtCheck`（service.go） |
 | `/terraform/v1/mgmt/contact/query` | 單一 | body token | 聯絡 · 查詢 | | `handleMgmtContactQuery`（service.go） |
+| `/terraform/v1/mgmt/diag/token` | 單一 | body token | diag · 權杖 | `api-auth-architecture.md` | `handleMgmtDiagToken`（service.go） |
+| `/terraform/v1/mgmt/diag/token/list` | 單一 | body token | diag · 權杖 · 列表 | `api-auth-architecture.md` | `handleMgmtDiagTokenList`（service.go） |
+| `/terraform/v1/mgmt/diag/token/revoke` | 單一 | body token | diag · 權杖 · revoke | `api-auth-architecture.md` | `handleMgmtDiagTokenRevoke`（service.go） |
 | `/terraform/v1/mgmt/disk/query` | 單一 | body token | reports capacity for the filesystems Oryx writes to | | `handleMgmtDiskQuery`（disk.go） |
 | `/terraform/v1/mgmt/envs` | 單一 | — | 環境變數 | `api-auth-architecture.md` | `handleMgmtEnvs`（service.go） |
 | `/terraform/v1/mgmt/ffmpeg/capabilities` | 單一 | body token | capabilities | `frontend-guide.md` | `handleMgmtFFmpegCapabilities`（ffmpeg-capability.go） |
@@ -203,7 +206,7 @@
 | `/terraform/v1/mgmt/streams/events/clear` | 單一 | body token | clears the bounded publish/unpublish event log | | `handleMgmtStreamsEventsClear`（service.go） |
 | `/terraform/v1/mgmt/streams/fps` | 單一 | body token | 串流 · fps | `frontend-guide.md`, `streams-query-api.md` | `handleMgmtStreamsFPS`（service.go） |
 | `/terraform/v1/mgmt/streams/kickoff` | 單一 | body token | 串流 · kickoff | `streams-query-api.md` | `handleMgmtStreamsKickoff`（service.go） |
-| `/terraform/v1/mgmt/streams/query` | 單一 | body token | 串流 · 查詢 | `streams-query-api.md` | `handleMgmtStreamsQuery`（service.go） |
+| `/terraform/v1/mgmt/streams/query` | 單一 | body token | 串流 · 查詢 | `api-auth-architecture.md`, `streams-query-api.md` | `handleMgmtStreamsQuery`（service.go） |
 | `/terraform/v1/mgmt/token` | 單一 | body token | 權杖 | `api-auth-architecture.md` | `handleMgmtToken`（service.go） |
 | `/terraform/v1/mgmt/tutorials` | 單一 | body token | 教學 | `api-auth-architecture.md`, `bilibili-tutorials-cache.md` | `handleMgmtTutorials`（service.go） |
 | `/terraform/v1/mgmt/versions` | 單一 | — | 版本 | `local-build.md` | `handleMgmtVersions`（service.go） |

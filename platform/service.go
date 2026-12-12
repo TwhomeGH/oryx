@@ -282,6 +282,11 @@ func middlewareAuthTokenInBody(ctx context.Context, next http.Handler) http.Hand
 			}
 
 			if err := Authenticate(ctx, apiSecret, token, r.Header); err != nil {
+				// A root-secret failure is not final: a short-lived read-only diagnostic token may
+				// be accepted for whitelisted read endpoints, and only there.
+				if derr := authenticateDiagToken(ctx, r, requestBearerToken(r, token), body); derr == nil {
+					return nil
+				}
 				return errors.Wrapf(err, "authenticate")
 			}
 			return nil
@@ -364,6 +369,9 @@ func handleHTTPService(ctx context.Context, handler *http.ServeMux) error {
 	handleMgmtBeianQuery(ctx, handler)
 	handleMgmtSecretQuery(ctx, handler)
 	handleMgmtSecretUpdate(ctx, handler)
+	handleMgmtDiagToken(ctx, handler)
+	handleMgmtDiagTokenList(ctx, handler)
+	handleMgmtDiagTokenRevoke(ctx, handler)
 	handleMgmtBeianUpdate(ctx, handler)
 	handleMgmtNginxHlsUpdate(ctx, handler)
 	handleMgmtNginxHlsQuery(ctx, handler)
@@ -1612,6 +1620,93 @@ func handleMgmtSecretUpdate(ctx context.Context, handler *http.ServeMux) {
 			}
 			ohttp.WriteData(ctx, w, r, token)
 			logger.Tf(ctx, "rotate api secret ok, token=%vB at=%v", len(token), update)
+			return nil
+		}(); err != nil {
+			ohttp.WriteError(ctx, w, r, err)
+		}
+	})))
+}
+
+func handleMgmtDiagToken(ctx context.Context, handler *http.ServeMux) {
+	ep := "/terraform/v1/mgmt/diag/token"
+	logger.Tf(ctx, "Handle %v", ep)
+	handler.Handle(ep, middlewareAuthTokenInBody(ctx, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := func() error {
+			var ttlMinutes int
+			var note string
+			if err := ParseBody(ctx, r.Body, &struct {
+				TTLMinutes *int    `json:"ttlMinutes"`
+				Note       *string `json:"note"`
+			}{
+				TTLMinutes: &ttlMinutes,
+				Note:       &note,
+			}); err != nil {
+				return errors.Wrapf(err, "parse body")
+			}
+
+			token, rec, err := createDiagToken(ctx, ttlMinutes, note)
+			if err != nil {
+				return errors.Wrapf(err, "create diag token")
+			}
+			ohttp.WriteData(ctx, w, r, &struct {
+				Token     string `json:"token"`
+				ID        string `json:"id"`
+				ExpiresAt string `json:"expiresAt"`
+				Note      string `json:"note,omitempty"`
+			}{token, rec.ID, rec.ExpiresAt, rec.Note})
+			return nil
+		}(); err != nil {
+			ohttp.WriteError(ctx, w, r, err)
+		}
+	})))
+}
+
+func handleMgmtDiagTokenList(ctx context.Context, handler *http.ServeMux) {
+	ep := "/terraform/v1/mgmt/diag/token/list"
+	logger.Tf(ctx, "Handle %v", ep)
+	handler.Handle(ep, middlewareAuthTokenInBody(ctx, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := func() error {
+			tokens, err := listDiagTokens(ctx)
+			if err != nil {
+				return errors.Wrapf(err, "list diag tokens")
+			}
+			ohttp.WriteData(ctx, w, r, &struct {
+				Tokens []*DiagTokenRecord `json:"tokens"`
+				Uses   []*DiagTokenUse    `json:"uses"`
+			}{tokens, listDiagTokenUses(ctx)})
+			return nil
+		}(); err != nil {
+			ohttp.WriteError(ctx, w, r, err)
+		}
+	})))
+}
+
+func handleMgmtDiagTokenRevoke(ctx context.Context, handler *http.ServeMux) {
+	ep := "/terraform/v1/mgmt/diag/token/revoke"
+	logger.Tf(ctx, "Handle %v", ep)
+	handler.Handle(ep, middlewareAuthTokenInBody(ctx, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := func() error {
+			var id string
+			var all bool
+			if err := ParseBody(ctx, r.Body, &struct {
+				ID  *string `json:"id"`
+				All *bool   `json:"all"`
+			}{
+				ID:  &id,
+				All: &all,
+			}); err != nil {
+				return errors.Wrapf(err, "parse body")
+			}
+			if id == "" && !all {
+				return errors.New("id or all is required")
+			}
+			removed, err := revokeDiagTokens(ctx, id, all)
+			if err != nil {
+				return errors.Wrapf(err, "revoke diag tokens")
+			}
+			ohttp.WriteData(ctx, w, r, &struct {
+				Removed int64 `json:"removed"`
+			}{removed})
 			return nil
 		}(); err != nil {
 			ohttp.WriteError(ctx, w, r, err)
