@@ -110,6 +110,20 @@ func computeIngestRates(prev, cur ingestSample, dt time.Duration, sampleRate int
 	return out
 }
 
+// shouldRestartIngestBaseline reports whether the stored sample cannot be used as a baseline.
+// SRS can list a fresh stream before its frame counters advance (observed: recv_bytes growing while
+// audio_frames/video_frames stayed 0), which would otherwise be averaged as missing packets until
+// the next window.
+func shouldRestartIngestBaseline(prev, cur ingestSample) bool {
+	if prev.At == 0 {
+		return true
+	}
+	if prev.Audio == 0 && prev.Video == 0 && (cur.Audio > 0 || cur.Video > 0) {
+		return true
+	}
+	return false
+}
+
 func querySrsStreamCounters(ctx context.Context) ([]srsStreamCounters, error) {
 	host := os.Getenv("SRS_HOST")
 	if host == "" {
@@ -162,8 +176,9 @@ func queryStreamIngest(ctx context.Context) []*StreamIngest {
 		}
 
 		sample := prev
-		if prev.At == 0 {
-			// First observation: store the baseline, report zeros until a window has elapsed.
+		if shouldRestartIngestBaseline(prev, cur) {
+			// First observation, or counters that only started advancing now: store the baseline and
+			// report zeros until a full window has elapsed.
 			sample = cur
 			if b, merr := json.Marshal(&sample); merr == nil {
 				_ = rdb.HSet(ctx, SRS_CACHE_STREAM_INGEST, key, string(b)).Err()

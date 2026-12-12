@@ -63,3 +63,15 @@ func TestComputeIngestRates(t *testing.T) {
 		}
 	}
 }
+
+func TestShouldRestartIngestBaseline(t *testing.T) {
+	if !shouldRestartIngestBaseline(ingestSample{}, ingestSample{Audio: 10}) {
+		t.Fatal("first observation must start a baseline")
+	}
+	if !shouldRestartIngestBaseline(ingestSample{At: 1}, ingestSample{Audio: 10, Video: 5}) {
+		t.Fatal("counters that only started advancing must restart the baseline")
+	}
+	if shouldRestartIngestBaseline(ingestSample{At: 1, Audio: 5}, ingestSample{Audio: 10}) {
+		t.Fatal("an advancing baseline must be kept")
+	}
+}
