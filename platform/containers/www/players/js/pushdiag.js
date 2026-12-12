@@ -1256,17 +1256,42 @@ function buildLayerDiag() {
     var vd = src.video ? (src.video.codec + ' ' + (src.video.profile || '') + ' ' + (src.video.width || '?') + 'x' + (src.video.height || '?')).trim() : '無';
     var ad = src.audio ? (src.audio.codec + ' ' + (src.audio.sample_rate || '?') + 'Hz ' + (src.audio.channel || src.audio.channels || '?') + 'ch').trim() : '無';
     var measured = state.running ? (state.bytes * 8 / 1024 / Math.max((performance.now() - state.startTime) / 1000, 0.001)) : null;
-    l0status = (pub === false) ? 'err' : 'ok';
+    var ingest = ingestRateOf(a.app, a.stream);
+    var expectedAudio = expectedAacFramesPerSec(src.audio && src.audio.sample_rate, src.audio && src.audio.profile);
+    var outputAudio = recentMediaRates('audio').rate;
+    var rate = ingest && ingest.rate ? ingest.rate : null;
+    var verdict = judgeIngestRate(expectedAudio, rate ? rate.audio : null, outputAudio);
+    l0status = (pub === false) ? 'err' : verdict.status;
     l0actual = '推流=' + (pub ? '是' : '否') + '、clients=' + (src.clients || 0) +
       '、recv=' + (recv != null ? recv : '—') + 'kbps、send=' + (send != null ? send : '—') + 'kbps' +
       (measured != null ? ('、FLV 實測=' + measured.toFixed(0) + 'kbps') : '') +
-      '；video=' + vd + '；audio=' + ad;
-    if (state.running && recv > 0 && measured != null && measured < recv * 0.8) {
+      '；video=' + vd + '；audio=' + ad +
+      '；接收音訊=' + (rate ? rate.audio.toFixed(1) : '—') + '/秒' +
+      (expectedAudio > 0 ? ('（預期 ' + expectedAudio.toFixed(1) + '，' +
+        (rate ? Math.round(rate.audio / expectedAudio * 100) : '—') + '%）') : '') +
+      (verdict.note ? '；⚠ ' + verdict.note : '');
+    if (pub !== false && verdict.status === 'ok' && state.running && recv > 0 && measured != null && measured < recv * 0.8) {
       l0status = 'warn';
-      l0actual += '（FLV 實測明顯低於來源，交付層可能掉包）';
+      l0actual += '（FLV 位元率明顯低於來源，交付層可能掉包）';
     }
   }
-  layers.push({ name: '來源端 (SRS API)', status: l0status, expected: 'publish active，FLV 實測 ≈ recv_30s', actual: l0actual });
+  var l0details = [];
+  if (src) {
+    var ing = ingestRateOf(a.app, a.stream);
+    if (ing && ing.rate) {
+      l0details.push('接收（近 ' + Math.round(ing.rate.window) + ' 秒）：音訊 ' + ing.rate.audio.toFixed(1) +
+        '/秒、視訊 ' + ing.rate.video.toFixed(1) + '/秒、' + Math.round(ing.rate.kbps) + ' kbps');
+      l0details.push('本頁量測音訊：' + (recentMediaRates('audio').rate > 0
+        ? recentMediaRates('audio').rate.toFixed(1) + '/秒' : '—') +
+        '（與接收比較即可分辨來源少送或後段掉包）');
+      if (ing.resets) l0details.push('來源重新推流 ' + ing.resets + ' 次（計數器重置，重新累積 60 秒）');
+    } else {
+      l0details.push('接收速率量測中：SRS 累積計數器需累積 60 秒；短窗會把成批送出誤判成掉包');
+    }
+  }
+  layers.push({ name: '來源接收 (SRS API)', status: l0status,
+    expected: 'publish active；60 秒窗接收音訊 ≈ 取樣率/1024；本頁量測 ≈ 接收',
+    actual: l0actual, details: l0details });
 
   // Layer 1: HTTP-FLV transport. The receive buffer is also shown: if it keeps growing,
   // the parser cannot keep up and the server-side consumer queue may overflow (GOP drops).
@@ -2469,6 +2494,79 @@ var sourceState = {
   timer: null,
 };
 
+// Ingest packet-rate sampler. The SRS stream API exposes cumulative counters; the App's own log
+// cannot be trusted to describe what arrived. Sampling the counters over 60 seconds is the only
+// stable window: on one healthy 48kHz stream a 10s window read 70/s, 30s read 54.8/s and 60s read
+// 46.88/s, matching the consumer exactly. Shorter windows turn the publisher's bursty flush into a
+// fake packet loss.
+var ingestState = {samples: {}};
+
+// expectedAacFramesPerSec derives the target audio tag rate from the stream's own config.
+function expectedAacFramesPerSec(sampleRate, profile) {
+  if (!sampleRate) return 0;
+  var p = String(profile || '').toUpperCase();
+  var frame = (p.indexOf('HE') >= 0 || p.indexOf('SBR') >= 0 || p.indexOf('PS') >= 0) ? 2048 : 1024;
+  return sampleRate / frame;
+}
+
+// updateIngestSamples advances the per-stream baselines and computes a 60s rate when possible.
+function updateIngestSamples(list) {
+  var now = Date.now();
+  var seen = {};
+  (list || []).forEach(function (s) {
+    var key = (s.app || 'live') + '/' + s.stream;
+    seen[key] = true;
+    var cur = {
+      at: now,
+      audio: Number(s.audio_frames || 0),
+      video: Number(s.video_frames || 0),
+      bytes: Number(s.recv_bytes || 0),
+    };
+    var st = ingestState.samples[key];
+    if (!st) {
+      ingestState.samples[key] = {base: cur, rate: null, resets: 0};
+      return;
+    }
+    // A republish restarts the SRS counters; restart the baseline instead of reporting a negative rate.
+    if (cur.audio < st.base.audio || cur.video < st.base.video) {
+      st.base = cur;
+      st.rate = null;
+      st.resets = (st.resets || 0) + 1;
+      return;
+    }
+    var dt = (now - st.base.at) / 1000;
+    if (dt >= 60) {
+      st.rate = {
+        audio: (cur.audio - st.base.audio) / dt,
+        video: (cur.video - st.base.video) / dt,
+        kbps: (cur.bytes - st.base.bytes) * 8 / 1024 / dt,
+        window: dt,
+        at: now,
+      };
+      st.base = cur;
+    }
+  });
+  Object.keys(ingestState.samples).forEach(function (k) {
+    if (!seen[k]) delete ingestState.samples[k];
+  });
+}
+
+function ingestRateOf(app, stream) {
+  return ingestState.samples[(app || 'live') + '/' + stream] || null;
+}
+
+// judgeIngestRate is the attribution rule: expected vs received vs what this page measured.
+function judgeIngestRate(expected, ingestAudio, outputAudio) {
+  if (!expected || ingestAudio == null) return {status: 'pending', note: '需累積 60 秒'};
+  var ratio = ingestAudio / expected;
+  if (ratio < 0.95) return {status: 'warn', note: '來源音訊少送（' + Math.round(ratio * 100) + '%）'};
+  if (outputAudio > 0 && outputAudio < ingestAudio * 0.95) {
+    return {status: 'warn', note: 'FLV 量測低於接收，後段可能掉包'};
+  }
+  return {status: 'ok', note: ''};
+}
+
+
 function sourceKey(s) { return (s.vhost || '') + '|' + (s.app || '') + '|' + (s.stream || ''); }
 function sourceLabel(s) { return (s.app || 'live') + '/' + (s.stream || ''); }
 function sourceByKey(key) {
@@ -2580,8 +2678,10 @@ function fetchStreamList() {
           vhost: s.vhost, app: s.app, stream: s.name,
           kbps: s.kbps, video: s.video, audio: s.audio,
           publish: s.publish, clients: s.clients,
+          audio_frames: s.audio_frames, video_frames: s.video_frames, recv_bytes: s.recv_bytes,
         };
       });
+      updateIngestSamples(sourceState.streams);
       refreshSourceSelects('');
     }).catch(function (e) {
       sourceState.streams = [];

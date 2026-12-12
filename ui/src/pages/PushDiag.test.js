@@ -377,3 +377,44 @@ describe('PushDiag audio summary card', () => {
     expect(text).toContain('>1.5× 影格 1 次');
   });
 });
+
+describe('PushDiag ingest attribution', () => {
+  it('derives the expected AAC frame rate from the stream config', () => {
+    loadPage();
+    expect(w.expectedAacFramesPerSec(48000, 'LC')).toBeCloseTo(46.875, 3);
+    expect(w.expectedAacFramesPerSec(44100, 'LC')).toBeCloseTo(43.066, 3);
+    expect(w.expectedAacFramesPerSec(48000, 'HE-AAC')).toBeCloseTo(23.4375, 3);
+    expect(w.expectedAacFramesPerSec(0, 'LC')).toBe(0);
+  });
+
+  it('attributes a short audio rate to the source, and a post-ingest gap to delivery', () => {
+    loadPage();
+    expect(w.judgeIngestRate(46.875, 46.7, 46.9).status).toBe('ok');
+    expect(w.judgeIngestRate(46.875, 37.4, 37.4)).toEqual(
+      {status: 'warn', note: '來源音訊少送（80%）'});
+    expect(w.judgeIngestRate(46.875, 46.8, 37.4)).toEqual(
+      {status: 'warn', note: 'FLV 量測低於接收，後段可能掉包'});
+    expect(w.judgeIngestRate(46.875, null, 0).status).toBe('pending');
+  });
+
+  it('computes a 60s ingest rate and restarts after a republish', () => {
+    loadPage();
+    const t0 = 1_700_000_000_000;
+    const now = vi.spyOn(w.Date, 'now');
+    now.mockReturnValue(t0);
+    w.updateIngestSamples([{app: 'live', stream: 's', audio_frames: 1000, video_frames: 2000, recv_bytes: 1_000_000}]);
+
+    // 61s later: 2812 audio, 2940 video and 19.5MB more -> 46.87/s, 49/s, 2539 kbps.
+    now.mockReturnValue(t0 + 61_000);
+    w.updateIngestSamples([{app: 'live', stream: 's', audio_frames: 3812, video_frames: 4940, recv_bytes: 20_500_000}]);
+    expect(w.ingestRateOf('live', 's').rate.audio).toBeCloseTo(46.1, 1);
+    expect(w.ingestRateOf('live', 's').rate.video).toBeCloseTo(48.2, 1);
+
+    // A republish resets the counters: the baseline restarts instead of reporting a negative rate.
+    now.mockReturnValue(t0 + 62_000);
+    w.updateIngestSamples([{app: 'live', stream: 's', audio_frames: 10, video_frames: 20, recv_bytes: 1000}]);
+    expect(w.ingestRateOf('live', 's').rate).toBe(null);
+    expect(w.ingestRateOf('live', 's').resets).toBe(1);
+    now.mockRestore();
+  });
+});
