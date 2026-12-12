@@ -1226,6 +1226,8 @@
         "ingestAudio": "ingest audio {{rate}}/s (expected {{expected}}, {{pct}}%)",
         "ingestVideo": "video {{rate}}/s",
         "ingestKbps": "{{kbps}} kbps",
+        "ingestHistory": "Ingest audio trend (last 2h, 60s average every 10s)",
+        "ingestHistoryRange": "min {{min}}/s, max {{max}}/s (min at {{at}})",
       "publishForHint": "How long the current publisher TCP connection has been up; a republish restarts it at zero.",
       "streamFor": "stream uptime",
       "streamForHint": "Counted from the first publish; reconnects within 60 seconds count as the same broadcast.",

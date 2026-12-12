@@ -61,4 +61,28 @@ func TestRotateSrsLogIfNeeded(t *testing.T) {
 	if string(got[len(got)-8:]) != "TAIL-END" {
 		t.Fatalf("tail lost, ends with %q", string(got[len(got)-8:]))
 	}
+
+	// The full pre-rotation file must be archived: the live file is truncated, so without the copy
+	// the window that just ended (exactly what a postmortem needs) would be gone.
+	archived, err := os.ReadFile(srsLogPath + ".1")
+	if err != nil {
+		t.Fatalf("archive missing: %v", err)
+	}
+	if len(archived) != len(big) {
+		t.Fatalf("archive size = %d, want %d", len(archived), len(big))
+	}
+	if string(archived[len(archived)-8:]) != "TAIL-END" {
+		t.Fatalf("archive tail = %q", string(archived[len(archived)-8:]))
+	}
+
+	// A second rotation shifts .1 -> .2 so the previous window is not overwritten.
+	if err := os.WriteFile(srsLogPath, big, 0640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rotateSrsLogIfNeeded(context.Background()); err != nil {
+		t.Fatalf("second rotate err %v", err)
+	}
+	if st, err := os.Stat(srsLogPath + ".2"); err != nil || st.Size() != int64(len(big)) {
+		t.Fatalf("second archive must shift to .2, got err=%v", err)
+	}
 }

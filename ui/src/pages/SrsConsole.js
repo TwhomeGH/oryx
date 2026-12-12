@@ -466,11 +466,53 @@ function SrsStreams({handleError, initialFps, active}) {
   // Ingest rates come from the platform (SRS counters sampled over a window), so a source that
   // sends fewer AAC frames than its own log claims is visible at the ingress boundary.
   const [ingests, setIngests] = React.useState({});
+  // Ingest history is loaded per opened stream: the list view must not carry a chart for every
+  // stream, and a past dip (source short at 21:58) is only diagnosable afterwards.
+  const [ingestHist, setIngestHist] = React.useState({});
   const streamsRef = React.useRef([]);
   // Tracks the last time each stream's video_frames counter advanced. A publisher can stay
   // connected while producing no frames at all (paused encoder, stalled app), which looks
   // identical to "publishing" in the table unless we watch the counter.
   const frameRef = React.useRef({});
+
+  React.useEffect(() => {
+    if (!openId) return;
+    const s = streamsRef.current.find((x) => x.id === openId);
+    if (!s) return;
+    axios.post('/terraform/v1/mgmt/streams/query', {app: s.app, stream: s.name},
+      {headers: Token.loadBearerHeader()})
+      .then((res) => {
+        const points = res.data?.data?.ingestHistory || [];
+        setIngestHist((prev) => ({...prev, [openId]: points}));
+      })
+      .catch(() => {});
+  }, [openId]);
+
+  // A compact trend: enough to see a dip and when it happened, without another chart library.
+  const renderIngestHistory = (points) => {
+    if (!points || points.length < 2) return null;
+    const values = points.map((p) => Number(p.audioPerSec || 0));
+    const max = Math.max(...values, 1);
+    const min = Math.min(...values);
+    const width = 240;
+    const height = 28;
+    const poly = values.map((v, i) => `${(i / (values.length - 1)) * width},${height - (v / max) * height}`).join(' ');
+    const worst = points.reduce((a, b) => (b.audioPerSec < a.audioPerSec ? b : a));
+    return <div className="mt-1">
+      <div className="text-muted small">{t('console.ingestHistory')}</div>
+      <div className="d-flex align-items-center gap-2">
+        <svg width={width} height={height} role="img" aria-label="ingest audio trend">
+          <polyline points={poly} fill="none" stroke="currentColor" strokeWidth="1" />
+        </svg>
+        <span className="small text-muted">
+          {t('console.ingestHistoryRange', {
+            min: min.toFixed(1), max: max.toFixed(1),
+            at: new Date(worst.time).toLocaleTimeString(),
+          })}
+        </span>
+      </div>
+    </div>;
+  };
 
   React.useEffect(() => {
     let cancelled = false;
@@ -765,6 +807,7 @@ function SrsStreams({handleError, initialFps, active}) {
                       {stallOf(s).noVideo >= 30 && <span className="text-warning">{t('console.noFrameFor', {count: stallOf(s).noVideo})}</span>}
                       {stallOf(s).noData >= 10 && <span className="text-danger">{t('console.noDataFor', {count: stallOf(s).noData})}</span>}
                     </div>
+                    {renderIngestHistory(ingestHist[s.id])}
                     <div className="text-muted mb-2" style={{wordBreak: 'break-all'}}>{t('console.sourceUrl')}: <code>{maskUrl(s.tcUrl)}</code></div>
                     <div className="text-muted mb-1">{t('console.consumers')}（{consumers.length}）</div>
                     {consumers.length === 0

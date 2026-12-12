@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -39,6 +40,10 @@ var srsLogPath = srsLogPathDefault
 var (
 	srsLogCapBytes  int64 = 16 * 1024 * 1024
 	srsLogKeepBytes int64 = 4 * 1024 * 1024
+	// srsLogArchiveCount is how many rotated copies are kept next to the live file. The live file
+	// is truncated (SRS appends with O_APPEND), so without a copy the pre-rotation content, which
+	// is exactly what a postmortem needs, would be lost.
+	srsLogArchiveCount = 3
 )
 
 // srsLogLine is one parsed SRS log line.
@@ -119,6 +124,25 @@ func rotateSrsLogIfNeeded(ctx context.Context) (int64, error) {
 		return 0, errors.Wrapf(err, "read %v", srsLogPath)
 	}
 	tail = tail[:n]
+
+	// Archive the full pre-rotation file before truncating: shift .1->.2, .2->.3, then copy the
+	// current file to .1. Postmortems need the window that just ended, not only the newest 4MB.
+	for i := srsLogArchiveCount - 1; i >= 1; i-- {
+		src := fmt.Sprintf("%v.%d", srsLogPath, i)
+		dst := fmt.Sprintf("%v.%d", srsLogPath, i+1)
+		if _, err := os.Stat(src); err == nil {
+			_ = os.Rename(src, dst)
+		}
+	}
+	if src, err := os.Open(srsLogPath); err == nil {
+		if dst, derr := os.Create(fmt.Sprintf("%v.1", srsLogPath)); derr == nil {
+			if _, cerr := io.Copy(dst, src); cerr != nil {
+				logger.Wf(context.Background(), "archive srs log err %v", cerr)
+			}
+			dst.Close()
+		}
+		src.Close()
+	}
 
 	// Truncate-and-write: SRS appends with O_APPEND, so it writes to the new end of file and the
 	// bytes we keep stay at offset 0.

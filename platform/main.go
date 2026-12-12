@@ -262,6 +262,9 @@ func doMain(ctx context.Context) error {
 		return errors.Wrapf(err, "start dvr worker")
 	}
 
+	// Sample the ingest packet rates in the background so a past dip can be reviewed afterwards.
+	startStreamIngestHistory(ctx)
+
 	// Create worker for VoD, covert live stream to local file.
 	vodWorker = NewVodWorker()
 	defer vodWorker.Close()

@@ -2109,14 +2109,22 @@ func handleMgmtStreamsQuery(ctx context.Context, handler *http.ServeMux) {
 			// but Oryx only shows 37/s" becomes measurable at the boundary instead of inferred.
 			ingest := queryStreamIngest(ctx)
 
+			// The history is only returned for a single stream: the list view would multiply the
+			// response by the number of streams for a chart nobody is looking at yet.
+			var ingestHistory []*StreamIngestPoint
+			if app != "" && stream != "" {
+				ingestHistory = queryStreamIngestHistory(ctx, fmt.Sprintf("%v/%v", app, stream))
+			}
+
 			ohttp.WriteData(ctx, w, r, &struct {
 				Streams      []*SrsStream        `json:"streams"`
 				Events       []map[string]string `json:"events"`
 				ViewerEvents []map[string]string `json:"viewerEvents"`
 				Uptime       []*StreamUptime     `json:"uptime"`
 				Ingest       []*StreamIngest     `json:"ingest"`
+				IngestHistory []*StreamIngestPoint `json:"ingestHistory,omitempty"`
 			}{
-				streamObjects, events, viewerEvents, uptime, ingest,
+				streamObjects, events, viewerEvents, uptime, ingest, ingestHistory,
 			})
 			logger.Tf(ctx, "query streams ok, streams=%v", len(streamObjects))
 			return nil

@@ -1226,6 +1226,8 @@
       "ingestAudio": "接收音訊 {{rate}}/秒（預期 {{expected}}，{{pct}}%）",
       "ingestVideo": "視訊 {{rate}}/秒",
       "ingestKbps": "{{kbps}} kbps",
+      "ingestHistory": "接收音訊趨勢（近 2 小時，每 10 秒取 60 秒平均）",
+      "ingestHistoryRange": "最低 {{min}}/秒、最高 {{max}}/秒（最低在 {{at}}）",
       "publishForHint": "這條推流 TCP 連線已建立多久；推流端重新連線會從 0 起算。",
       "streamFor": "串流連續",
       "streamForHint": "自首次上線起算；60 秒內的重連視為同一場直播。",

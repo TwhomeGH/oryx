@@ -1014,6 +1014,8 @@
         "ingestAudio": "受信音声 {{rate}}/秒（期待 {{expected}}、{{pct}}%）",
         "ingestVideo": "映像 {{rate}}/秒",
         "ingestKbps": "{{kbps}} kbps",
+        "ingestHistory": "受信音声の推移（直近 2 時間、10 秒ごとに 60 秒平均）",
+        "ingestHistoryRange": "最小 {{min}}/秒、最大 {{max}}/秒（最小 {{at}}）",
       "publishForHint": "現在の配信 TCP 接続の経過時間です。再接続すると 0 から数え直します。",
       "streamFor": "連続配信",
       "streamForHint": "最初の配信から数えます。60 秒以内の再接続は同じ配信として扱います。",
