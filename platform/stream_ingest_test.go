@@ -25,11 +25,11 @@ func TestExpectedAudioFramesPerSec(t *testing.T) {
 }
 
 func TestComputeIngestRates(t *testing.T) {
-	// A 30s window: 46.87 audio/s, 49 video/s, 2539 kbps.
+	// A 60s window: 46.87 audio/s, 49 video/s, 2539 kbps.
 	prev := ingestSample{At: 1000, Audio: 1000, Video: 2000, Bytes: 1_000_000}
-	cur := ingestSample{At: 1030, Audio: 2406, Video: 3470, Bytes: 10_750_000}
+	cur := ingestSample{At: 1060, Audio: 3812, Video: 4940, Bytes: 20_500_000}
 
-	got := computeIngestRates(prev, cur, 30*time.Second, 48000, "LC")
+	got := computeIngestRates(prev, cur, 60*time.Second, 48000, "LC")
 	if diff := got.AudioRate - 46.8666666; diff > 0.001 || diff < -0.001 {
 		t.Fatalf("audio rate: want 46.87, got %v", got.AudioRate)
 	}
@@ -44,14 +44,14 @@ func TestComputeIngestRates(t *testing.T) {
 	}
 
 	// A counter reset (republish) must not produce a negative rate.
-	reset := computeIngestRates(cur, ingestSample{At: 1060, Audio: 10, Video: 20, Bytes: 1000},
-		30*time.Second, 48000, "LC")
+	reset := computeIngestRates(cur, ingestSample{At: 1120, Audio: 10, Video: 20, Bytes: 1000},
+		60*time.Second, 48000, "LC")
 	if reset.AudioRate != 0 || reset.VideoRate != 0 || reset.Kbps != 0 {
 		t.Fatalf("counter reset must yield zero rates, got %+v", reset)
 	}
 
-	// Sub-30s windows are burst-prone on a real publisher; they must not produce a rate.
-	for _, d := range []time.Duration{2 * time.Second, 20 * time.Second} {
+	// Sub-60s windows are burst-prone on a real publisher; they must not produce a rate.
+	for _, d := range []time.Duration{20 * time.Second, 45 * time.Second} {
 		if short := computeIngestRates(prev, cur, d, 48000, "LC"); short.AudioRate != 0 {
 			t.Fatalf("%v window must not compute a rate, got %v", d, short.AudioRate)
 		}

@@ -27,8 +27,9 @@ const (
 	// streamIngestMinWindow is the shortest counter window worth dividing by. SRS counters arrive in
 	// bursts as the publisher flushes: measured on one healthy 48kHz stream, a 6s window read 165/s,
 	// a 10s window 70/s and a 60s window exactly 46.88/s (the expected rate), while the consumer saw
-	// 46.86/s. Anything shorter than 30s turns burstiness into a fake loss.
-	streamIngestMinWindow = 30 * time.Second
+	// 46.86/s. Thirty seconds still read 54.8/s on the same stream, so the window is 60s: the
+	// publisher flushes in bursts longer than 30s and only a minute averages them out.
+	streamIngestMinWindow = 60 * time.Second
 )
 
 // StreamIngest is the ingest-side view of one live stream, returned by mgmt/streams/query.
