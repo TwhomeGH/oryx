@@ -292,6 +292,10 @@ func diagRunTap(ctx context.Context, s *diagSession, tap *diagTap, stream string
 	w := &diagWindowBuilder{expected: 48000.0 / 1024}
 	windowStart := time.Now()
 	firstAudioAt := time.Time{}
+	// Warm-up is measured from the tap start, not from the first audio tag: using the first tag
+	// kept the condition true forever when the tag arrived early, and the long-lived tap never
+	// produced a single window.
+	warmed := warmup <= 0
 	reason := "done"
 	for {
 		if time.Now().After(deadline) || ctx.Err() != nil {
@@ -338,12 +342,14 @@ func diagRunTap(ctx context.Context, s *diagSession, tap *diagTap, stream string
 			windowStart = now
 			continue
 		}
-		if firstAudioAt.Sub(started) < time.Duration(warmup)*time.Second {
-			windowStart = now
-			if now.Sub(started) >= time.Duration(warmup)*time.Second {
-				w = &diagWindowBuilder{expected: w.expected}
+		if !warmed {
+			if now.Sub(started) < time.Duration(warmup)*time.Second {
+				windowStart = now
+				continue
 			}
-			continue
+			w = &diagWindowBuilder{expected: w.expected}
+			windowStart = now
+			warmed = true
 		}
 		if now.Sub(windowStart) >= time.Duration(diagSessionWindowSec*float64(time.Second)) {
 			win := w.finish(windowStart, now)
