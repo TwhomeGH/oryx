@@ -4,7 +4,7 @@
 >
 > 更新：`python scripts/tools/gen-api-reference.py`；CI 以 `--check` 驗證是否過期。
 
-共 **153** 個 `/terraform/v1` 端點。認證欄位：
+共 **154** 個 `/terraform/v1` 端點。認證欄位：
 
 | 值 | 意義 |
 | --- | --- |
@@ -14,7 +14,7 @@
 
 動作欄位列出該處理函式 `switch action` 的分支值；`單一` 表示該端點沒有 action 分支。
 
-說明取自處理函式的註解；沒有註解時由路徑推導中文標籤（例：`mgmt/gpu/query` → GPU · 查詢），所以不會出現空白列。目前 **133** 個是推導標籤、**20** 個有散文說明。
+說明取自處理函式的註解；沒有註解時由路徑推導中文標籤（例：`mgmt/gpu/query` → GPU · 查詢），所以不會出現空白列。目前 **134** 個是推導標籤、**20** 個有散文說明。
 
 ## ai（21）
 
@@ -155,7 +155,7 @@
 | `/terraform/v1/live/room/remove` | 單一 | body token | 直播 · 直播間 · 移除 | | `handleLiveRoomService`（live-room.go） |
 | `/terraform/v1/live/room/update` | 單一 | body token | 直播 · 直播間 · 更新 | | `handleLiveRoomService`（live-room.go） |
 
-## mgmt（51）
+## mgmt（52）
 
 | 端點 | 動作 | 認證 | 說明 | 文件 | 實作 |
 | --- | --- | --- | --- | --- | --- |
@@ -168,6 +168,7 @@
 | `/terraform/v1/mgmt/cert/query` | 單一 | body token | 憑證 · 查詢 | | `handleMgmtCertQuery`（service.go） |
 | `/terraform/v1/mgmt/check` | 單一 | — | 檢查 | `api-auth-architecture.md` | `handleMgmtCheck`（service.go） |
 | `/terraform/v1/mgmt/contact/query` | 單一 | body token | 聯絡 · 查詢 | | `handleMgmtContactQuery`（service.go） |
+| `/terraform/v1/mgmt/diag/session` | get, list, start, stop | body token | diag · session | | `handleMgmtDiagSession`（diag-session.go） |
 | `/terraform/v1/mgmt/diag/token` | 單一 | body token | diag · 權杖 | `api-auth-architecture.md` | `handleMgmtDiagToken`（service.go） |
 | `/terraform/v1/mgmt/diag/token/list` | 單一 | body token | diag · 權杖 · 列表 | `api-auth-architecture.md` | `handleMgmtDiagTokenList`（service.go） |
 | `/terraform/v1/mgmt/diag/token/revoke` | 單一 | body token | diag · 權杖 · revoke | `api-auth-architecture.md` | `handleMgmtDiagTokenRevoke`（service.go） |
