@@ -143,7 +143,7 @@ export default function DiagSessions({activeStreams}) {
               <Button size="sm" variant="outline-secondary" className="me-1" onClick={() => view(s.id)}>
                 {t('console.diagSessionView')}
               </Button>
-              <Button size="sm" variant="outline-secondary" onClick={() => download(s.id)}>
+              <Button size="sm" variant="outline-secondary" className="ms-1" onClick={() => download(s.id)}>
                 {t('console.diagSessionDownload')}
               </Button>
             </td>
@@ -155,7 +155,7 @@ export default function DiagSessions({activeStreams}) {
       <div className="small fw-bold mt-3 mb-1">
         {t('console.diagSessionDetail', {id: selected.id})}
         <span className="text-muted ms-2">
-          {t('console.diagSessionFreshNote', {ratio: num(selected.freshFirstRatio, 2)})}
+          {t('console.diagSessionFreshNote', {ratio: num(selected.fresh?.windows?.[0]?.deliveryContentRatio ?? selected.freshFirstRatio, 2)})}
         </span>
       </div>
       <div style={{maxHeight: 260, overflowY: 'auto'}}>
