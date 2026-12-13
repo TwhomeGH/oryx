@@ -18,6 +18,7 @@ import {useTranslation} from "react-i18next";
 import {SrsErrorBoundary} from "../components/SrsErrorBoundary";
 import ForwardProgress from "../components/ForwardProgress";
 import ForwardHistory from "../components/ForwardHistory";
+import DiagSessions from "../components/DiagSessions";
 import ForwardSessions from "../components/ForwardSessions";
 import ForwardTiming from "../components/ForwardTiming";
 import ForwardAlerts from "../components/ForwardAlerts";
@@ -1554,6 +1555,7 @@ function SrsDiagnostics({handleError}) {
     return () => clearInterval(timer);
   }, []);
   const [events, setEvents] = React.useState([]);
+  const [activeStreams, setActiveStreams] = React.useState([]);
   // Viewer play/stop churn is kept apart: it would otherwise push the publish/unpublish history out.
   const [viewerEvents, setViewerEvents] = React.useState([]);
   // Notes come from the backend as stable English keys; localise them for display.
@@ -1568,6 +1570,7 @@ function SrsDiagnostics({handleError}) {
         .then(res => {
           setEvents((res.data.data && res.data.data.events) || []);
           setViewerEvents((res.data.data && res.data.data.viewerEvents) || []);
+          setActiveStreams(((res.data.data && res.data.data.streams) || []).map(s => `${s.app}/${s.stream}`));
         }).catch(() => {});
     };
     refreshEvents();
@@ -1676,6 +1679,12 @@ function SrsDiagnostics({handleError}) {
                   {versions.srsImage && <span className="text-muted small"> · {versions.srsImage}</span>}</td></tr>
             </tbody>
           </Table>}
+        </Accordion.Body>
+      </Accordion.Item>
+      <Accordion.Item eventKey="session">
+        <Accordion.Header>{t('console.diagSessions')}</Accordion.Header>
+        <Accordion.Body>
+          <DiagSessions activeStreams={activeStreams} />
         </Accordion.Body>
       </Accordion.Item>
       <Accordion.Item eventKey="gpu">

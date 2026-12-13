@@ -384,6 +384,7 @@ func handleHTTPService(ctx context.Context, handler *http.ServeMux) error {
 	handleMgmtDiskQuery(ctx, handler)
 	handleMgmtGPUQuery(ctx, handler)
 	handleMgmtRecordQuery(ctx, handler)
+	handleMgmtDiagSession(ctx, handler)
 	handleMgmtRtcQuery(ctx, handler)
 	handleMgmtSrsHealthQuery(ctx, handler)
 	handleMgmtRedisQuery(ctx, handler)
