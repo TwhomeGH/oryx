@@ -1,19 +1,15 @@
 import React from "react";
 import axios from "axios";
-import { Alert, Badge, Button, Col, Form, Row, Table } from "react-bootstrap";
+import { Alert, Badge, Button, Table } from "react-bootstrap";
 import { useTranslation } from "react-i18next";
 import { Token } from "../utils";
 
-// Diagnostic session: one long-lived and one fresh HTTP-FLV tap over the same wall clock. It exists
-// because a fresh consumer drains SRS's GOP cache first, so its media/wall ratio is not the source
-// rate; comparing the two taps separates "reader catching up" from an actual stream problem.
-export default function DiagSessions({activeStreams}) {
+// Server-side diagnostic sessions are started from the 推流診斷 page, which already owns the stream
+// selection and the player context. This card is the console-side history: it lists past sessions,
+// shows the derived numbers, and links to the deep-diagnosis page that can start a new one.
+export default function DiagSessions({activeStreams = []}) {
   const {t} = useTranslation();
   const [data, setData] = React.useState({sessions: []});
-  const [stream, setStream] = React.useState("");
-  const [totalMin, setTotalMin] = React.useState(9);
-  const [freshMin, setFreshMin] = React.useState(4);
-  const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState("");
   const [selected, setSelected] = React.useState(null);
 
@@ -28,33 +24,6 @@ export default function DiagSessions({activeStreams}) {
     return () => clearInterval(timer);
   }, [load]);
 
-  React.useEffect(() => {
-    if (activeStreams.length === 0) {
-      setStream("");
-      return;
-    }
-    if (!activeStreams.includes(stream)) setStream(activeStreams[0]);
-  }, [activeStreams, stream]);
-
-  const start = () => {
-    setBusy(true);
-    setErr("");
-    axios.post('/terraform/v1/mgmt/diag/session', {
-      action: 'start', stream, totalSec: Math.round(totalMin * 60), freshAfterSec: Math.round(freshMin * 60),
-    }, {headers: Token.loadBearerHeader()})
-      .then(() => load())
-      .catch(e => setErr(e?.response?.data?.message || e?.message || String(e)))
-      .finally(() => setBusy(false));
-  };
-  const stop = () => {
-    setBusy(true);
-    setErr("");
-    axios.post('/terraform/v1/mgmt/diag/session', {action: 'stop', id: data.active},
-      {headers: Token.loadBearerHeader()})
-      .then(() => load())
-      .catch(e => setErr(e?.response?.data?.message || e?.message || String(e)))
-      .finally(() => setBusy(false));
-  };
   const view = (id) => {
     axios.post('/terraform/v1/mgmt/diag/session', {action: 'get', id}, {headers: Token.loadBearerHeader()})
       .then(res => setSelected(res.data?.data || null))
@@ -71,6 +40,13 @@ export default function DiagSessions({activeStreams}) {
         URL.revokeObjectURL(a.href);
       })
       .catch(e => setErr(e?.response?.data?.message || e?.message || String(e)));
+  };
+  const openPushdiag = (stream) => {
+    const i = stream.indexOf('/');
+    const app = i >= 0 ? stream.slice(0, i) : 'live';
+    const name = i >= 0 ? stream.slice(i + 1) : stream;
+    const q = new URLSearchParams({app, stream: name, autostart: '1'});
+    window.open('/players/pushdiag.html?' + q.toString(), '_blank', 'noopener');
   };
 
   const statusBadge = (status) => {
@@ -93,33 +69,12 @@ export default function DiagSessions({activeStreams}) {
 
   return (<>
     <div className="text-muted small mb-2">{t('console.diagSessionHint')}</div>
-    <Row className="g-2 align-items-end mb-2">
-      <Col md={4}>
-        <Form.Label className="small mb-1">{t('console.diagSessionStream')}</Form.Label>
-        <Form.Select size="sm" value={stream} onChange={e => setStream(e.target.value)}
-          disabled={!!data.active || activeStreams.length === 0}>
-          {activeStreams.length === 0 && <option value="">{t('console.diagSessionNoStream')}</option>}
-          {activeStreams.map(s => <option key={s} value={s}>{s}</option>)}
-        </Form.Select>
-      </Col>
-      <Col xs="auto">
-        <Form.Label className="small mb-1">{t('console.diagSessionTotal')}</Form.Label>
-        <Form.Control size="sm" type="number" min="1" max="30" value={totalMin}
-          onChange={e => setTotalMin(Number(e.target.value))} disabled={!!data.active} />
-      </Col>
-      <Col xs="auto">
-        <Form.Label className="small mb-1">{t('console.diagSessionAfter')}</Form.Label>
-        <Form.Control size="sm" type="number" min="0" max="29" value={freshMin}
-          onChange={e => setFreshMin(Number(e.target.value))} disabled={!!data.active} />
-      </Col>
-      <Col xs="auto">
-        {data.active
-          ? <Button size="sm" variant="outline-danger" disabled={busy} onClick={stop}>{t('console.diagSessionStop')}</Button>
-          : <Button size="sm" variant="primary" disabled={busy || !stream} onClick={start}>
-            {busy ? t('console.diagSessionStarting') : t('console.diagSessionStart')}
-          </Button>}
-      </Col>
-    </Row>
+    <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <Button size="sm" variant="outline-primary" onClick={() => openPushdiag(activeStreams[0] || 'live/livestream')}>
+        {t('console.diagSessionOpen')}
+      </Button>
+      <span className="text-muted small">{t('console.diagSessionMoveHint')}</span>
+    </div>
     {err && <Alert variant="danger" className="py-1 mb-2">{err}</Alert>}
     {data.sessions.length === 0 && <div className="text-muted small mb-2">{t('console.diagSessionEmpty')}</div>}
     {data.sessions.length > 0 && <Table size="sm" borderless responsive className="mb-0 align-middle">
@@ -143,7 +98,10 @@ export default function DiagSessions({activeStreams}) {
               <Button size="sm" variant="outline-secondary" className="me-1" onClick={() => view(s.id)}>
                 {t('console.diagSessionView')}
               </Button>
-              <Button size="sm" variant="outline-secondary" className="ms-1" onClick={() => download(s.id)}>
+              <Button size="sm" variant="outline-secondary" className="me-1" onClick={() => openPushdiag(s.stream)}>
+                {t('console.diagSessionOpenShort')}
+              </Button>
+              <Button size="sm" variant="outline-secondary" onClick={() => download(s.id)}>
                 {t('console.diagSessionDownload')}
               </Button>
             </td>

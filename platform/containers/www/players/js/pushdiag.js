@@ -2754,6 +2754,93 @@ function loadPlatformBearer() {
   } catch (e) { return ''; }
 }
 
+// Server-side diagnostic session. The server owns the two read-only FLV taps, so this panel only
+// starts/stops it and shows the derived numbers; the packet-level charts below stay the client view.
+var serverSessionState = {timer: null, active: '', err: ''};
+
+function serverSessionRequest(body) {
+  var bearer = loadPlatformBearer();
+  if (!bearer) return Promise.reject(new Error('需要平台登入'));
+  return fetch('/terraform/v1/mgmt/diag/session', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + bearer},
+    body: JSON.stringify(body),
+  }).then(function (r) { return r.json(); }).then(function (res) {
+    if (!res || res.code !== 0) throw new Error((res && res.message) || '請求失敗');
+    return res.data;
+  });
+}
+
+function serverSessionStatus(text) {
+  var el = document.getElementById('serverSessionStatus');
+  if (el) el.textContent = text;
+}
+
+function renderServerSession(sessions, active) {
+  var summary = document.getElementById('serverSessionSummary');
+  var start = document.getElementById('serverSessionStart');
+  var stop = document.getElementById('serverSessionStop');
+  if (!summary || !start || !stop) return;
+  var app = getAppKey() || 'live';
+  var stream = getStreamKey() || '';
+  var mine = (sessions || []).filter(function (s) { return s.stream === app + '/' + stream; });
+  var latest = mine.length ? mine[0] : null;
+  var running = active && latest && latest.id === active;
+  start.classList.toggle('hidden', !!running);
+  stop.classList.toggle('hidden', !running);
+  serverSessionStatus(loadPlatformBearer() ? (running ? '進行中' : '待命') : '需要平台登入');
+  start.disabled = !loadPlatformBearer();
+  stop.disabled = !loadPlatformBearer();
+  if (!latest) {
+    summary.textContent = '此串流尚無工作階段；按「開始」會在伺服器開 long/fresh 兩路唯讀 reader。';
+    return;
+  }
+  var freshFirst = latest.freshFirstRatio;
+  summary.textContent = '狀態 ' + latest.status +
+    ' · 長期內容 ' + (latest.longAvgContent ? latest.longAvgContent.toFixed(1) + '/秒' : '—') +
+    ' · 新連線首窗 ' + (freshFirst ? freshFirst.toFixed(2) : '—') +
+    ' · 窗口 ' + (latest.longWindows || 0) + '/' + (latest.freshWindows || 0) +
+    (freshFirst > 1.05 ? '（首窗為追趕緩衝）' : '');
+}
+
+function refreshServerSession() {
+  if (!loadPlatformBearer()) {
+    serverSessionStatus('需要平台登入');
+    return;
+  }
+  serverSessionRequest({action: 'list'}).then(function (data) {
+    serverSessionState.active = data.active || '';
+    serverSessionState.err = '';
+    renderServerSession(data.sessions || [], data.active || '');
+  }).catch(function (e) {
+    serverSessionState.err = e.message || String(e);
+    serverSessionStatus('讀取失敗');
+    var summary = document.getElementById('serverSessionSummary');
+    if (summary) summary.textContent = serverSessionState.err;
+  });
+}
+
+function startServerSession() {
+  var total = parseInt(document.getElementById('serverSessionTotal').value, 10) || 9;
+  var fresh = parseInt(document.getElementById('serverSessionFresh').value, 10) || 0;
+  serverSessionRequest({
+    action: 'start', stream: (getAppKey() || 'live') + '/' + (getStreamKey() || ''),
+    totalSec: total * 60, freshAfterSec: fresh * 60,
+  }).then(function () { refreshServerSession(); }).catch(function (e) {
+    var summary = document.getElementById('serverSessionSummary');
+    if (summary) summary.textContent = '啟動失敗：' + e.message;
+  });
+}
+
+function stopServerSession() {
+  serverSessionRequest({action: 'stop', id: serverSessionState.active}).then(function () {
+    refreshServerSession();
+  }).catch(function (e) {
+    var summary = document.getElementById('serverSessionSummary');
+    if (summary) summary.textContent = '停止失敗：' + e.message;
+  });
+}
+
 // Resolve the analysis source: "manual" uses the app/stream inputs; a stream key pins
 // that stream; "follow" pins the first active stream once and then stays pinned.
 function resolveAnalysis() {
@@ -3393,6 +3480,14 @@ document.getElementById('rawModal').addEventListener('click', function (e) {
 // WebRTC
 document.getElementById('rtcStartBtn').addEventListener('click', startRtcAnalysis);
 document.getElementById('rtcStopBtn').addEventListener('click', stopRtcAnalysis);
+
+// Server-side diagnostic session: same page as the player diagnostics, one shared session.
+document.getElementById('serverSessionStart').addEventListener('click', startServerSession);
+document.getElementById('serverSessionStop').addEventListener('click', stopServerSession);
+setInterval(function () {
+  if (document.visibilityState === 'visible') refreshServerSession();
+}, 5000);
+refreshServerSession();
 
 // ── 定期更新 ──
 setInterval(function () {

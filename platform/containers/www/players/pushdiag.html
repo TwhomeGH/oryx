@@ -116,7 +116,25 @@
             </div>
         </div>
 
-        <!-- 分層診斷警示：一眼看出哪一層 RTMP/FLV 資料異常 -->
+        <!-- 伺服器端工作階段：與推流診斷同一頁，long/fresh 兩路唯讀 reader -->
+        <div class="card" id="serverSessionCard">
+            <div class="card-header">
+                <span>伺服器端工作階段</span>
+                <div class="form-row">
+                    <span id="serverSessionStatus" class="text-dim fs-12">尚未載入</span>
+                    <span class="text-dim fs-12">總長</span>
+                    <input id="serverSessionTotal" type="number" min="1" max="30" value="9" class="form-input" style="max-width:64px;flex:0 0 auto;">
+                    <span class="text-dim fs-12">分，新連線於</span>
+                    <input id="serverSessionFresh" type="number" min="0" max="29" value="4" class="form-input" style="max-width:64px;flex:0 0 auto;">
+                    <span class="text-dim fs-12">分</span>
+                    <button id="serverSessionStart" class="btn btn-primary btn-sm">開始</button>
+                    <button id="serverSessionStop" class="btn btn-secondary btn-sm hidden">停止</button>
+                </div>
+            </div>
+            <div class="card-body">
+                <div id="serverSessionSummary" class="fs-13">需要平台登入才能啟動；一般觀眾不受影響。</div>
+            </div>
+        </div>
         <div id="diagBanner" class="alert alert-danger hidden" role="alert">
             <div class="diag-banner-body">
                 <strong id="diagBannerTitle"></strong>
