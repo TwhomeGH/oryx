@@ -1362,7 +1362,7 @@
       "alertSeverityWarning": "警告",
       "alertSeverityInfo": "資訊",
       "diagSessions": "诊断工作阶段",
-      "diagSessionHint": "同时开长期与新连线两个只读 reader，10 秒窗比较内容与交付速率；新连线的追赶缓冲不会被当成来源异常。",
+      "diagSessionHint": "开始与停止请到「推流诊断」；这里列出最近工作阶段，可检视窗口与下载 JSON。",
       "diagSessionStream": "活跃串流",
       "diagSessionTotal": "总长（分）",
       "diagSessionAfter": "新连线于（分）",
@@ -1392,7 +1392,10 @@
       "diagSessionColFlags": "标记",
       "diagSessionBacklog": "追赶缓冲",
       "diagSessionLong": "长期",
-      "diagSessionFreshTap": "新连线"
+      "diagSessionFreshTap": "新连线",
+      "diagSessionOpen": "在推流诊断开启",
+      "diagSessionOpenShort": "开启诊断",
+      "diagSessionMoveHint": "开始／停止已移到推流诊断页，与播放端资料共用同一个工作阶段。"
     }
   },
   "meta": {

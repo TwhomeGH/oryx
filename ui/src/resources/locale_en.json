@@ -1362,7 +1362,7 @@
       "alertSeverityWarning": "Warning",
       "alertSeverityInfo": "Info",
       "diagSessions": "Diagnostic session",
-      "diagSessionHint": "Two read-only readers (long-lived and fresh) compare content and delivery rates in 10s windows; a fresh reader catching up on SRS cache is never reported as a source fault.",
+      "diagSessionHint": "Start and stop from Push diagnostics; this card lists recent sessions and lets you inspect windows or download JSON.",
       "diagSessionStream": "Active stream",
       "diagSessionTotal": "Total (min)",
       "diagSessionAfter": "Fresh at (min)",
@@ -1392,7 +1392,10 @@
       "diagSessionColFlags": "Flags",
       "diagSessionBacklog": "Catch-up",
       "diagSessionLong": "Long-lived",
-      "diagSessionFreshTap": "Fresh"
+      "diagSessionFreshTap": "Fresh",
+      "diagSessionOpen": "Open in push diagnostics",
+      "diagSessionOpenShort": "Open",
+      "diagSessionMoveHint": "Start/stop now lives on the push diagnostics page and shares one session with the player data."
     }
   },
   "meta": {

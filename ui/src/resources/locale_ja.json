@@ -1127,7 +1127,7 @@
       "alertSeverityWarning": "警告",
       "alertSeverityInfo": "情報",
       "diagSessions": "診断セッション",
-      "diagSessionHint": "長期接続と新規接続の 2 つの読み取り専用リーダーで、10 秒窓の内容レートと配信レートを比較します。新規接続が SRS のキャッシュを追いかける状態をソース異常とは判定しません。",
+      "diagSessionHint": "開始と停止は「プッシュ診断」で行います。ここには最近のセッションと、窓の表示・JSON ダウンロードがあります。",
       "diagSessionStream": "アクティブ配信",
       "diagSessionTotal": "合計（分）",
       "diagSessionAfter": "新規接続（分）",
@@ -1157,7 +1157,10 @@
       "diagSessionColFlags": "フラグ",
       "diagSessionBacklog": "追いかけ",
       "diagSessionLong": "長期",
-      "diagSessionFreshTap": "新規"
+      "diagSessionFreshTap": "新規",
+      "diagSessionOpen": "プッシュ診断で開く",
+      "diagSessionOpenShort": "開く",
+      "diagSessionMoveHint": "開始／停止はプッシュ診断ページに移動し、プレイヤー情報と同じセッションを共有します。"
     },
     "openapi": {
       "title": "プラットフォーム API キー（OpenAPI）",
