@@ -95,8 +95,10 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            # Immutable per-commit image (dev + rollback), e.g. sha-a1b2c3d.
-            type=raw,value=sha-${{ github.event.workflow_run.head_sha || github.sha }}
+            # Immutable per-commit image (dev + rollback), e.g. sha-a1b2c3d. Release tag builds do NOT
+            # carry a sha-* tag: a release version has only its vX.Y.Z + latest tags and must never be
+            # selected by the sha-* retention rule in package-cleanup.yml.
+            type=raw,value=sha-${{ github.event.workflow_run.head_sha || github.sha }},enable=${{ github.ref_type != 'tag' }}
             # Moving dev pointer on the default branch.
             type=raw,value=edge,enable={{is_default_branch}}
             # Release: the git tag (vX.Y.Z) and the moving :latest, only when tagging v*.

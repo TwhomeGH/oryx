@@ -59,11 +59,14 @@ jobs:
           done
 
           # 2) sha-* rollback builds: keep the newest N, delete older ones.
-          #    Release tags (:latest / :vX.Y.Z) are never touched.
+          #    Release tags (:latest / :vX.Y.Z) and :edge are never touched. A package version can
+          #    carry several tags at once, so only versions whose EVERY tag is sha-* are candidates.
+          #    (Checking `any(sha-*)` deleted release versions that also carried sha-<commit> and
+          #    moved :latest out from under the release; that is how v5.22.16 and :latest vanished.)
           #    (-s slurps the whole jsonl into one array before slicing.)
           jq -s -r --argjson keep "${KEEP}" '
-            [.[] | select((.metadata.container.tags // [])
-              | any(test("^sha-[0-9a-f]")))]
+            [.[] | select((.metadata.container.tags // []) as $tags
+                 | (($tags | length) > 0) and all($tags[]; test("^sha-[0-9a-f]")))]
             | sort_by(.created_at) | reverse | .[$keep:][] | .id' \
             /tmp/versions.jsonl | while read -r id; do
             delete_version "$id" "old-sha-beyond-keep-${KEEP}"
