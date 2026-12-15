@@ -45,6 +45,23 @@ $maj, $min, $pat = $Matches[1], [int]$Matches[2], [int]$Matches[3]
 $majNum = [int]($maj -replace '^v', '')
 Write-Host "目前產品版本: v$majNum.$min.$pat"
 
+# Versions are compared numerically (v5.22.9 < v5.22.10); a release must move forward only.
+function ConvertTo-SemVer([string]$v) {
+    return [version]($v -replace '^v', '')
+}
+
+function Get-HighestTagVersion {
+    $best = $null
+    # Only tags on this history: the repository also carries upstream tags (e.g. v7.15.x) that are
+    # not ancestors of the fork's main line and must not be compared against the fork version.
+    foreach ($tag in @(git -C $repoRoot tag --merged HEAD --list 'v*' 2>$null)) {
+        if ($tag -notmatch '^v\d+\.\d+\.\d+$') { continue }
+        $parsed = ConvertTo-SemVer $tag
+        if ($null -eq $best -or $parsed -gt $best) { $best = $parsed }
+    }
+    return $best
+}
+
 # ---------- 計算新版本 ----------
 # -Release 預設 patch +1；否則只有明確要求 -New/-Major/-Minor 才動版號。
 $bumpRequested = ($New -ne '') -or $Major -or $Minor -or $Release
@@ -61,6 +78,23 @@ if ($bumpRequested) {
         elseif ($Minor) { $newMin++; $newPat = 0 }
         else            { $newPat++ }
         $newVersion = "v$newMaj.$newMin.$newPat"
+    }
+}
+
+# ---------- 版本不得倒退 ----------
+# The explicit version may not be lower than (or equal to) the current version or any existing
+# release tag, so a typo like -New v5.22.9 cannot publish an out-of-order release.
+if ($newVersion) {
+    $currentVersion = "v$majNum.$min.$pat"
+    $newSemVer = ConvertTo-SemVer $newVersion
+    if ($newSemVer -le (ConvertTo-SemVer $currentVersion)) {
+        Write-Host "[失敗] 新版本 $newVersion 必須大於目前版本 $currentVersion（版本不可倒退或相同）" -ForegroundColor Red
+        exit 1
+    }
+    $highestTag = Get-HighestTagVersion
+    if ($null -ne $highestTag -and $newSemVer -le $highestTag) {
+        Write-Host "[失敗] 新版本 $newVersion 必須大於現有最高 tag v$highestTag（版本不可倒退）" -ForegroundColor Red
+        exit 1
     }
 }
 

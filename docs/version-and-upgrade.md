@@ -191,6 +191,10 @@ powershell -File scripts\bump-version.ps1 -SrsCore 7
 `-Release` 的前置檢查（任一不通過即中止）：必須在 `main`、工作區乾淨、目標 tag 不存在。它會依序
 `改版號 → git commit -m "Release vX.Y.Z" → git tag vX.Y.Z → git push origin main → git push origin vX.Y.Z`。
 
+版本只能往前：`-New` 必須大於目前 `platform/version.go` 的版本，也必須大於目前 `main` 歷史上最高的 `vX.Y.Z` tag；
+小於或等於（例如 `v5.22.15`、`v5.22.16`）會直接拒絕。比較時只納入可由 `HEAD` 追溯到的 tag，
+避免把倉庫裡不屬於此分支歷史的上游 `v7.x` 標籤混進來。
+
 ### 3-3. VS Code 工作
 
 `.vscode/tasks.json` 提供下列工作，從 `Terminal → Run Task…` 執行：
