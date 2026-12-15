@@ -36,6 +36,9 @@
 .PARAMETER Token
     平台 root token（預設讀環境變數 ORYX_TOKEN）。
 
+.PARAMETER WaitForStreamSeconds
+    等待串流可讀取的最長秒數（預設 600）；可先啟動腳本再開台。
+
 .EXAMPLE
     pwsh scripts/tools/stream-audio-ab.ps1 -URL http://localhost:882/live/livestream.flv `
         -Stream livestream -Token $env:ORYX_TOKEN

@@ -74,6 +74,41 @@
       "problemMatcher": []
     },
     {
+      "label": "SRS core: deploy custom image",
+      "detail": "build against your own SRS core image (must keep the same layout); tags oryx:local-srs and remembers the choice",
+      "type": "shell",
+      "command": "pwsh",
+      "args": [
+        "-NoProfile",
+        "-File",
+        "scripts\\tools\\local-deploy.ps1",
+        "-Deploy",
+        "-SrsImage",
+        "${input:srsImage}",
+        "-SrsSource",
+        "local"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "SRS core: revert to upstream",
+      "detail": "clear the saved custom SRS core choice and deploy the normal oryx:local (ossrs/srs:7)",
+      "type": "shell",
+      "command": "pwsh",
+      "args": [
+        "-NoProfile",
+        "-File",
+        "scripts\\tools\\local-deploy.ps1",
+        "-Deploy",
+        "-UpstreamSrs"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
       "label": "Local deploy: deploy current tree",
       "detail": "build oryx:local and deploy; refuses while a stream is live (use -AllowWhileLive explicitly)",
       "type": "shell",
@@ -105,6 +140,12 @@
     }
   ],
   "inputs": [
+    {
+      "id": "srsImage",
+      "type": "promptString",
+      "description": "SRS 核心映像（需有相同 /usr/local/srs 配置；例 oryx-srs:local 或 ossrs/srs:v8.0-d4）",
+      "default": "oryx-srs:local"
+    },
     {
       "id": "releaseVersion",
       "type": "promptString",

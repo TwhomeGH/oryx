@@ -14,6 +14,8 @@
     用法：
       pwsh scripts/tools/local-deploy.ps1 -Deploy -ComposeDir "C:\path\to\compose"  # 首次：指定並記住
       pwsh scripts/tools/local-deploy.ps1 -Deploy                                   # 之後：直接用記住的目錄
+      pwsh scripts/tools/local-deploy.ps1 -Deploy -SrsImage oryx-srs:local -SrsSource local  # 換自訂 SRS 核心
+      pwsh scripts/tools/local-deploy.ps1 -Deploy -UpstreamSrs                     # 還原上游 SRS 核心
       pwsh scripts/tools/local-deploy.ps1 -Check                                    # 只回報（不建置/不重建）
       pwsh scripts/tools/local-deploy.ps1 -ComposeDir "C:\other" -Save              # 只更新設定
       pwsh scripts/tools/local-deploy.ps1                                           # 建置 + 回報
@@ -27,6 +29,10 @@ the same layout; the build is tagged oryx:local-srs so oryx:local is never overw
 
 .PARAMETER SrsSource
 Label shown in the UI footer/version API (upstream or local), used with -SrsImage.
+
+.PARAMETER UpstreamSrs
+Revert to the Dockerfile default SRS core (ossrs/srs:7) and clear any saved -SrsImage choice;
+builds/deploys the normal oryx:local image. Cannot be combined with -SrsImage.
 
 .PARAMETER ComposeDir
     docker-compose 所在目錄；指定後會記住供下次使用。
@@ -53,6 +59,7 @@ param(
     # a local-core build never overwrites the plain oryx:local.
     [string]$SrsImage,
     [string]$SrsSource,
+    [switch]$UpstreamSrs,
     [switch]$Check,
     [switch]$Deploy,
     [switch]$Save,
@@ -73,14 +80,26 @@ if (Test-Path $iniPath) {
         if ($line -match '^\s*([^#=]+?)\s*=\s*(.*?)\s*$') { $saved[$Matches[1]] = $Matches[2] }
     }
 }
-if (-not $SrsImage -and $saved['srsImage']) { $SrsImage = $saved['srsImage'] }
-if (-not $SrsSource -and $saved['srsSource']) { $SrsSource = $saved['srsSource'] }
-if (-not $SrsSource) { $SrsSource = if ($SrsImage) { 'local' } else { 'upstream' } }
+$iniExists = Test-Path $iniPath
+$srsExplicit = $PSBoundParameters.ContainsKey('SrsImage')
+if ($UpstreamSrs -and $srsExplicit) {
+    Write-Host '[失敗] -UpstreamSrs 不能與 -SrsImage 同時使用' -ForegroundColor Red; exit 1
+}
+if ($UpstreamSrs) {
+    $SrsImage = ''
+    $SrsSource = 'upstream'
+} else {
+    if (-not $SrsImage -and $saved['srsImage']) { $SrsImage = $saved['srsImage'] }
+    if (-not $SrsSource -and $saved['srsSource']) { $SrsSource = $saved['srsSource'] }
+    if (-not $SrsSource) { $SrsSource = if ($SrsImage) { 'local' } else { 'upstream' } }
+}
 
 # A local SRS core gets its own tag so it can never overwrite the upstream-core build. An explicit
 # -Image still wins, and a previously saved image is only reused when no core was requested.
 $imageExplicit = $PSBoundParameters.ContainsKey('Image')
-if (-not $imageExplicit -and $SrsImage) {
+if ($UpstreamSrs -and -not $imageExplicit) {
+    $Image = 'oryx:local'
+} elseif (-not $imageExplicit -and $SrsImage) {
     $Image = 'oryx:local-srs'
 } elseif (-not $Image) {
     $Image = if ($saved['image']) { $saved['image'] } else { 'oryx:local' }
@@ -88,8 +107,10 @@ if (-not $imageExplicit -and $SrsImage) {
 if (-not $Container) { $Container = if ($saved['container']) { $saved['container'] } else { 'oryx' } }
 if (-not $ComposeDir -and $saved['composeDir']) { $ComposeDir = $saved['composeDir'] }
 
-# Persist when ComposeDir is explicitly provided, or on -Save.
-if ($Save -or $PSBoundParameters.ContainsKey('ComposeDir')) {
+# Persist when ComposeDir is explicitly provided, on -Save, or when the SRS core choice is changed
+# on an existing config; otherwise a custom core would become impossible to revert with one command.
+$srsChanged = ($iniExists -and ($srsExplicit -or $UpstreamSrs))
+if (-not $DryRun -and ($Save -or $PSBoundParameters.ContainsKey('ComposeDir') -or $srsChanged)) {
     $ini = "# local-deploy 設定（自動產生，已 gitignore）。`ncomposeDir=$ComposeDir`ncontainer=$Container`nimage=$Image`nsrsImage=$SrsImage`nsrsSource=$SrsSource`n"
     [IO.File]::WriteAllText($iniPath, $ini, (New-Object System.Text.UTF8Encoding $false))
     Write-Host "已儲存設定到 $iniPath（composeDir=$ComposeDir）" -ForegroundColor Green

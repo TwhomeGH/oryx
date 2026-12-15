@@ -22,6 +22,7 @@
 - [Redis 5 升級 Valkey](valkey-migration.md) — 更新映像、沿用既有資料、確認服務正常及失敗復原；附建置與驗證紀錄。
 - [推流診斷與 HLS 相容檢查](pushdiag.md) — FLV 分層診斷（來源端 SRS API／AVC 序列標頭異常 banner／fps 量測）、串流來源選單，及 Safari／行動裝置的 HLS 替代入口、播放限制與錯誤排查。
 - [版本體系與升級指南](version-and-upgrade.md) — 產品版本 vs SRS 核心兩套版本號、SRS 主伺服器升級步驟、bump-version 一鍵工具。
+- [自訂 SRS 核心替換](custom-srs-core.md) — 用手動建置或 VS Code Task 換成自己的 SRS 核心映像、能力與契約驗證、如何一鍵還原上游核心。
 - [診斷工作階段](diagnostic-session.md) — 控制台一鍵同時跑長期／新連線兩個 reader，10 秒窗比較內容與交付速率；結果可檢視與下載。
 - [音訊異常窗口監測（內容 vs 交付）](stream-audio-watch.md) — 10 秒窗、正常不落盤；分開內容速率與交付速率，避免把新連線追趕緩衝誤判成來源時間軸。
 - [串流查詢 API：單流精確查詢](streams-query-api.md) — streams/query 支援 vhost/app/stream 參數，精確查詢單路串流狀態。

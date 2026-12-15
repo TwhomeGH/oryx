@@ -86,6 +86,8 @@
 
 兩條路線分開追蹤，不混在同一次升級：
 
+- [x] **自訂 SRS 核心替換入口** — `docs/custom-srs-core.md` 與 README／docs 索引；VS Code Task「SRS core: deploy custom image」「SRS core: revert to upstream」；`local-deploy.ps1 -UpstreamSrs` 清除已記住的自訂核心並還原 `oryx:local`＋`ossrs/srs:7`
+
 - [ ] **上游 SRS 8.0 評估（外部控制）** — 目前 `7.0.218` 已是 7.x 最新（`v7.0-b0`），不直接在正式 release 升 8.0 dev；後續由上游決定修正節奏，我們只追蹤 8.0 穩定版與與 Oryx 相依的修正（hooks、HTTP-FLV late-join、DVR、RAW reload、`on_play`/`on_publish` 拒絕回報），必要時以 `SRS_IMAGE=ossrs/srs:v8.0-d4` 建 `oryx:local-srs`，在隔離容器跑 `srs-contract.sh` 與三個 forward 整合測試，確認契約與行為後才評估列入 release
 - [ ] **自控核心 `F:\srs`（TwhomeGH/srs-win）Linux 部分驗證** — 以 SRS `v7.0.89` 為基礎的 Windows 原生移植，有 `linux-build.yml` 與 Linux 建置部分，但 Linux 端尚未驗證能產出與 `ossrs/srs:7` 相同的映像契約；需先在隔離容器建置、執行 `srs-contract.sh` 與 forward 整合測試，確認前不進正式映像。此線由我們控制修正與 cherry-pick，需另外決定長期維護流程（同步上游、映像發佈、回滾）
 

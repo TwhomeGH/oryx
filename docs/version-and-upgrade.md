@@ -108,48 +108,30 @@ play {
 
 ---
 
-## 2-2. 自訂 SRS 版本的替換與能力驗證（本 fork 新增功能）
+## 2-2. 自訂 SRS 版本的替換與能力驗證
 
-若你想用自己的特製版 SRS（自行編譯、加私修改、或換供應商映像），替換點就是
-Dockerfile 的基底映像標籤；但換完怎麼確認「Oryx 依賴的功能都還在」？
+若要換成自己編譯、加過修改或供應商提供的 SRS 映像，不需要改 Oryx 原始碼：核心是 Dockerfile 的映像輸入
+`ARG SRS_IMAGE=ossrs/srs:7`。完整流程、映像契約與回退方式見
+**[自訂 SRS 核心替換](custom-srs-core.md)**。
 
-### 能力自動驗證 API
+最快的入口：
 
-新增端點：`POST /terraform/v1/mgmt/srs/capabilities`（需登入 token）
+| 操作 | VS Code Task | 指令 |
+| --- | --- | --- |
+| 用自訂核心建置／部署 | `SRS core: deploy custom image` | `pwsh scripts\tools\local-deploy.ps1 -Deploy -SrsImage <image> -SrsSource local` |
+| 還原上游核心 | `SRS core: revert to upstream` | `pwsh scripts\tools\local-deploy.ps1 -Deploy -UpstreamSrs` |
 
-原理：對每個 Oryx 依賴的功能產生一份最小設定檔，呼叫 `srs -t -c <檔案>` 做解析級驗證
-（不會綁定任何埠、不影響運行中的服務）。特製版如果缺某功能（如編譯時未開 SRT），
-該項 probe 會直接報錯並附上原始錯誤輸出。
+### 能力自動驗證
 
-回應範例：
+- 解析級：`POST /terraform/v1/mgmt/srs/capabilities`（需登入 token）會對每個 Oryx 依賴的功能產生最小設定，
+  呼叫 `srs -t -c` 驗證；「組件」頁的「SRS 核心能力」卡片顯示各項綠／紅徽章與錯誤詳情。
+  探測項目：`rtmp` / `http_api` / `hls` / `webrtc` / `srt` / `forward` / `hooks`。
+- 執行期：在 Git Bash 跑 `scripts/tools/srs-contract.sh`，對運行中的容器實際驗證 API、hooks、
+  http_remux FLV、HLS/DVR、RTC 與踢除 API（19 項）。
 
-```json
-{
-  "version": "7.0.157",
-  "bin": "/usr/local/srs/objs/srs",
-  "features": [
-    { "name": "rtmp",     "ok": true },
-    { "name": "http_api", "ok": true },
-    { "name": "hls",      "ok": true },
-    { "name": "webrtc",   "ok": true },
-    { "name": "srt",      "ok": false, "detail": "conf error: srt_server not supported" },
-    { "name": "forward",  "ok": true },
-    { "name": "hooks",    "ok": true }
-  ]
-}
-```
+> 實作位置：`platform/srs-capability.go`。切換後也可以用 `/terraform/v1/mgmt/versions` 的
+> `srsVersion`／`srsSource`／`srsImage` 與頁尾 `SRS x.y.z (local)` 確認目前跑的是哪個核心。
 
-探測的 feature 清單：`rtmp` / `http_api` / `hls` / `webrtc` / `srt` / `forward`(原生轉發指令) / `hooks`。
-
-### 替換自訂 SRS 的標準流程
-
-1. 改 Dockerfile 基底標籤指向你的映像（或用 `SRS_BIN` 環境變數指向容器內其他二進位路徑）
-2. 本地建置映像（docs/local-build.md）
-3. 啟動後呼叫 capabilities API，確認全部 `"ok": true` 再正式部署
-4. 有缺項 → 換回官方標籤或補齊編譯選項
-
-> 實作位置：`platform/srs-capability.go`。UI 已在「組件」頁（Components.js）新增
-> 「SRS 核心能力」卡片：顯示核心版本＋各功能綠/紅徽章，失敗項附錯誤詳情，附手動重新檢測按鈕。
 
 ---
 
