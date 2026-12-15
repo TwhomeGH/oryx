@@ -2,7 +2,7 @@
 
 本專案的待辦與已完成事項。**單一入口**：計畫中的工作與已完成的工作都記在這裡，避免散落在 issue、對話或 commit 訊息裡。
 
-- 目前版本：`v5.22.16`（`platform/version.go`）；未發版提交包含診斷工作階段／判讀、VS Code 發版工作與版本防呆（下一個版本為 `v5.22.17`）
+- 目前版本：`v5.22.17`（`platform/version.go`）；尚無未發版提交
 - 發版方式：`pwsh scripts/bump-version.ps1 -Release`（未給 `-Notes` 時自動以本批提交產生條目）
 - 本地建置／部署：`pwsh scripts/tools/local-deploy.ps1 -Deploy`（見 [docs/local-build.md](docs/local-build.md)）
 
@@ -88,6 +88,7 @@
 
 - [x] **自訂 SRS 核心替換入口** — `docs/custom-srs-core.md` 與 README／docs 索引；VS Code Task「SRS core: deploy custom image」「SRS core: revert to upstream」；`local-deploy.ps1 -UpstreamSrs` 清除已記住的自訂核心並還原 `oryx:local`＋`ossrs/srs:7`
 
+- [x] **SRS 8.0-d4 初步行為實驗** — 以隔離容器 `oryx:local-srs8`（`ossrs/srs:v8.0-d4` → 回報 `srsVersion=8.0.82`、`srsSource=local`）實測：`srs-contract.sh` **19/19 PASS**；forward 整合測試 Platform／Keepalive／Slate 全 PASS；`PublishRtmpRecordMp4` PASS；`CallbackOnPublishSuccess`／`CallbackOnPublishFailed` PASS（callback 測試需容器內外埠號相同，使用 `-p 2022:2022`）。尚未比較 HLS/WebRTC/SRT 實際媒體、CPU／記憶體用量、hook 拒絕訊息等差異
 - [ ] **上游 SRS 8.0 評估（外部控制）** — 目前 `7.0.218` 已是 7.x 最新（`v7.0-b0`），不直接在正式 release 升 8.0 dev；後續由上游決定修正節奏，我們只追蹤 8.0 穩定版與與 Oryx 相依的修正（hooks、HTTP-FLV late-join、DVR、RAW reload、`on_play`/`on_publish` 拒絕回報），必要時以 `SRS_IMAGE=ossrs/srs:v8.0-d4` 建 `oryx:local-srs`，在隔離容器跑 `srs-contract.sh` 與三個 forward 整合測試，確認契約與行為後才評估列入 release
 - [ ] **自控核心 `F:\srs`（TwhomeGH/srs-win）Linux 部分驗證** — 以 SRS `v7.0.89` 為基礎的 Windows 原生移植，有 `linux-build.yml` 與 Linux 建置部分，但 Linux 端尚未驗證能產出與 `ossrs/srs:7` 相同的映像契約；需先在隔離容器建置、執行 `srs-contract.sh` 與 forward 整合測試，確認前不進正式映像。此線由我們控制修正與 cherry-pick，需另外決定長期維護流程（同步上游、映像發佈、回滾）
 
