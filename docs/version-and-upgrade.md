@@ -191,7 +191,22 @@ powershell -File scripts\bump-version.ps1 -SrsCore 7
 `-Release` 的前置檢查（任一不通過即中止）：必須在 `main`、工作區乾淨、目標 tag 不存在。它會依序
 `改版號 → git commit -m "Release vX.Y.Z" → git tag vX.Y.Z → git push origin main → git push origin vX.Y.Z`。
 
-### 3-3. 版本節奏建議
+### 3-3. VS Code 工作
+
+`.vscode/tasks.json` 提供下列工作，從 `Terminal → Run Task…` 執行：
+
+| 工作 | 動作 |
+| --- | --- |
+| `Release: patch (+1)` | 跑 `bump-version.ps1 -Release`：patch+1 → changelog → commit → tag → push |
+| `Release: minor (+0.1.0)` | 同上，minor+1 |
+| `Release: custom version` | 輸入指定版號（例 `v5.23.0`），再跑 `-New … -Release` |
+| `Release: dry run (patch)` | 只預覽下一個 patch 版號，不改檔、不 push |
+| `Local deploy: deploy current tree` | `local-deploy.ps1 -Deploy`（直播中會拒絕，需 `-AllowWhileLive`） |
+| `Local deploy: status check` | `local-deploy.ps1 -Check`，只看執行中版本與修訂 |
+
+發版工作會先檢查：必須在 `main`、工作區乾淨、目標 tag 不存在；任一不符會中止，不會產生半套提交。
+
+### 3-4. 版本節奏建議
 
 | 場景 | 動作 |
 | --- | --- |

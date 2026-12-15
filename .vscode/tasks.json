@@ -1,0 +1,115 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Release: patch (+1)",
+      "detail": "bump patch -> changelog -> commit -> tag -> push (CI publishes :vX.Y.Z and :latest)",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "scripts\\bump-version.ps1",
+        "-Release"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Release: minor (+0.1.0)",
+      "detail": "bump minor -> changelog -> commit -> tag -> push (CI publishes :vX.Y.Z and :latest)",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "scripts\\bump-version.ps1",
+        "-Release",
+        "-Minor"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Release: custom version",
+      "detail": "bump to a version you enter -> changelog -> commit -> tag -> push",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "scripts\\bump-version.ps1",
+        "-New",
+        "${input:releaseVersion}",
+        "-Release"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Release: dry run (patch)",
+      "detail": "preview what the next patch release would do without touching files",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "scripts\\bump-version.ps1",
+        "-Release",
+        "-DryRun"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Local deploy: deploy current tree",
+      "detail": "build oryx:local and deploy; refuses while a stream is live (use -AllowWhileLive explicitly)",
+      "type": "shell",
+      "command": "pwsh",
+      "args": [
+        "-NoProfile",
+        "-File",
+        "scripts\\tools\\local-deploy.ps1",
+        "-Deploy"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Local deploy: status check",
+      "detail": "show the deployed revision/version without rebuilding",
+      "type": "shell",
+      "command": "pwsh",
+      "args": [
+        "-NoProfile",
+        "-File",
+        "scripts\\tools\\local-deploy.ps1",
+        "-Check"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "releaseVersion",
+      "type": "promptString",
+      "description": "新版本（例如 v5.23.0）",
+      "default": "v5.22.17"
+    }
+  ]
+}
