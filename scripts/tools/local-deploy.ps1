@@ -70,6 +70,16 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $iniPath = Join-Path $PSScriptRoot 'local-deploy.ini'
+$dockerfile = Join-Path $repoRoot 'Dockerfile'
+
+# Dockerfile defaults: logged when no custom SRS core is selected so every deploy says which core it builds.
+$defaultSrsImage = 'unknown'
+$defaultSrsSource = 'unknown'
+if (Test-Path $dockerfile) {
+    $df = Get-Content $dockerfile -Raw
+    if ($df -match '(?m)^ARG SRS_IMAGE=(\S+)') { $defaultSrsImage = $Matches[1] }
+    if ($df -match '(?m)^ARG SRS_SOURCE=(\S+)') { $defaultSrsSource = $Matches[1] }
+}
 
 function Step($m) { Write-Host "==> $m" -ForegroundColor Cyan }
 
@@ -106,6 +116,10 @@ if ($UpstreamSrs -and -not $imageExplicit) {
 }
 if (-not $Container) { $Container = if ($saved['container']) { $saved['container'] } else { 'oryx' } }
 if (-not $ComposeDir -and $saved['composeDir']) { $ComposeDir = $saved['composeDir'] }
+
+$effectiveSrsImage = if ($SrsImage) { $SrsImage } else { $defaultSrsImage }
+$effectiveSrsSource = if ($SrsImage) { $SrsSource } else { $defaultSrsSource }
+$srsOrigin = if ($SrsImage) { '自訂' } else { 'Dockerfile 預設' }
 
 # Persist when ComposeDir is explicitly provided, on -Save, or when the SRS core choice is changed
 # on an existing config; otherwise a custom core would become impossible to revert with one command.
@@ -159,9 +173,7 @@ if (-not $Check -and -not $AllowWhileLive) {
 # --- Build the local image with build labels ---
 if (-not $Check) {
     Step "建置 $Image（含 revision/version 標籤）"
-    if ($SrsImage) {
-        Write-Host "SRS 核心：$SrsImage（source=$SrsSource）" -ForegroundColor Yellow
-    }
+    Write-Host "SRS 核心：$effectiveSrsImage（source=$effectiveSrsSource，$srsOrigin）" -ForegroundColor Yellow
     $buildArgs = @('build', '-t', $Image,
         '--label', "oryx.revision=$revision",
         '--label', "oryx.version=$version",
@@ -190,7 +202,11 @@ function Describe-Image($ref) {
     $rev = (docker image inspect $id --format '{{index .Config.Labels "oryx.revision"}}' 2>$null)
     $ver = (docker image inspect $id --format '{{index .Config.Labels "oryx.version"}}' 2>$null)
     $created = (docker image inspect $id --format '{{.Created}}' 2>$null)
-    return [pscustomobject]@{ Id = $id; Rev = $rev; Ver = $ver; Created = $created }
+    $srsImage = (docker image inspect $id --format '{{index .Config.Labels "org.opencontainers.image.srs.image"}}' 2>$null)
+    $srsSource = (docker image inspect $id --format '{{index .Config.Labels "org.opencontainers.image.srs.source"}}' 2>$null)
+    if ($srsImage) { $srsImage = $srsImage.Trim() }
+    if ($srsSource) { $srsSource = $srsSource.Trim() }
+    return [pscustomobject]@{ Id = $id; Rev = $rev; Ver = $ver; Created = $created; SrsImage = $srsImage; SrsSource = $srsSource }
 }
 
 $local = Describe-Image $Image
@@ -209,14 +225,16 @@ Step "目前狀態"
 $targetStale = $local -and $local.Rev -and ($local.Rev -ne $revision)
 if ($local) {
     $tf = if ($targetStale) { '落後源碼 -> 需重建' } else { "= 源碼 $($revision.Substring(0, [Math]::Min(12, $revision.Length)))" }
-    Write-Host ("  build target : {0}  ({1})  rev={2}  version={3}  -> {4}" -f $Image, $local.Id.Substring(7, 12), $(if ($local.Rev) { $local.Rev.Substring(0, [Math]::Min(12, $local.Rev.Length)) } else { 'n/a' }), $local.Ver, $tf) -ForegroundColor $(if ($targetStale) { 'Yellow' } else { 'Green' })
+    $localSrs = if ($local.SrsImage) { "$($local.SrsImage) ($($local.SrsSource))" } else { 'n/a' }
+    Write-Host ("  build target : {0}  ({1})  rev={2}  version={3}  srs={4}  -> {5}" -f $Image, $local.Id.Substring(7, 12), $(if ($local.Rev) { $local.Rev.Substring(0, [Math]::Min(12, $local.Rev.Length)) } else { 'n/a' }), $local.Ver, $localSrs, $tf) -ForegroundColor $(if ($targetStale) { 'Yellow' } else { 'Green' })
 } else {
     Write-Host "  build target : （尚無 $Image，需先建置）" -ForegroundColor Yellow
 }
 if ($running) {
     $stale = $local -and ($running.Id -ne $local.Id)
     $flag = if ($stale) { '落後 build target（需 -Deploy 重建）' } elseif ($targetStale) { '= build target，但源碼已更新（需重建）' } else { '= 最新源碼' }
-    Write-Host ("  容器 {0,-6}: image={1}  ({2})  rev={3}  version={4}  -> {5}" -f $Container, $running.Ref, $running.Id.Substring(7, 12), $(if ($running.Rev) { $running.Rev.Substring(0, [Math]::Min(12, $running.Rev.Length)) } else { 'n/a（舊 build 無標籤）' }), $running.Ver, $flag) -ForegroundColor $(if ($stale -or $targetStale) { 'Yellow' } else { 'Green' })
+    $runningSrs = if ($running.SrsImage) { "$($running.SrsImage) ($($running.SrsSource))" } else { 'n/a（舊 build 無標籤）' }
+    Write-Host ("  容器 {0,-6}: image={1}  ({2})  rev={3}  version={4}  srs={5}  -> {6}" -f $Container, $running.Ref, $running.Id.Substring(7, 12), $(if ($running.Rev) { $running.Rev.Substring(0, [Math]::Min(12, $running.Rev.Length)) } else { 'n/a（舊 build 無標籤）' }), $running.Ver, $runningSrs, $flag) -ForegroundColor $(if ($stale -or $targetStale) { 'Yellow' } else { 'Green' })
 } else {
     Write-Host "  找不到執行中的容器 '$Container'。" -ForegroundColor DarkYellow
 }
@@ -270,6 +288,11 @@ if ($Deploy) {
         $ok = Describe-Image (docker inspect $Container --format '{{.Image}}' 2>$null)
         if ($ok -and $local -and $ok.Id -eq $local.Id) {
             Write-Host "完成：$Container 現在跑的就是最新 build（rev=$($local.Rev.Substring(0, [Math]::Min(12, $local.Rev.Length))), version=$($local.Ver)）。" -ForegroundColor Green
+            $okSrs = if ($ok.SrsImage) { "$($ok.SrsImage)（source=$($ok.SrsSource)）" } else { '未知（映像無 SRS 標籤）' }
+            Write-Host "SRS 核心（執行中容器）：$okSrs" -ForegroundColor Green
+            if ($ok.SrsImage -and $ok.SrsImage -ne $effectiveSrsImage) {
+                Write-Host "[注意] 執行中容器的 SRS 核心 $($ok.SrsImage) 與本次建置 $effectiveSrsImage 不同" -ForegroundColor Yellow
+            }
         } else {
             Write-Host "完成重建（請再跑一次 -Check 確認）。" -ForegroundColor Yellow
         }
