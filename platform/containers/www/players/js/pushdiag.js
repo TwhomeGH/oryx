@@ -2825,15 +2825,21 @@ function serverSessionVerdictDetail(latest, running) {
   var pct = expected > 0 ? Math.round(avg / expected * 100) : 0;
   var fresh = latest.freshFirstRatio || 0;
   if (latest.verdict === 'cache-catchup') {
-    return '全程平均 ' + avg.toFixed(1) + '/秒符合預期（' + expected.toFixed(1) + '），新連線首窗 ' +
-      fresh.toFixed(2) + ' 只是追上 SRS 快取；不能當成來源時間軸變快。';
+    var prefix = expected > 0
+      ? '全程平均 ' + avg.toFixed(1) + '/秒符合預期（' + expected.toFixed(1) + '）'
+      : '全程平均 ' + avg.toFixed(1) + '/秒';
+    return prefix + '，新連線首窗 ' + fresh.toFixed(2) +
+      ' 只是追上 SRS 快取；不能當成來源時間軸變快。';
   }
   if (latest.verdict === 'source-low') {
-    return '全程平均 ' + avg.toFixed(1) + '/秒低於預期 ' + expected.toFixed(1) + '（' + pct +
-      '%），異常窗 ' + (latest.anomalyWindows || 0) + ' 個；判斷是來源真的少送。';
+    var low = expected > 0
+      ? '全程平均 ' + avg.toFixed(1) + '/秒低於預期 ' + expected.toFixed(1) + '（' + pct + '%）'
+      : '全程平均 ' + avg.toFixed(1) + '/秒';
+    return low + '，異常窗 ' + (latest.anomalyWindows || 0) + ' 個；判斷是來源真的少送。';
   }
   if (latest.verdict === 'normal') {
-    return '全程平均符合預期，新連線首窗 ' + fresh.toFixed(2) +
+    var okPrefix = expected > 0 ? '全程平均符合預期' : '全程平均 ' + avg.toFixed(1) + '/秒';
+    return okPrefix + '，新連線首窗 ' + fresh.toFixed(2) +
       ' 也沒有追上快取；若播放端仍有缺口，要往播放端或網路查。';
   }
   return '尚未取得足夠窗口；可延長監測長度後再跑一次。';
