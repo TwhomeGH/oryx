@@ -2,7 +2,7 @@
 
 本專案的待辦與已完成事項。**單一入口**：計畫中的工作與已完成的工作都記在這裡，避免散落在 issue、對話或 commit 訊息裡。
 
-- 目前版本：`v5.22.16`（`platform/version.go`）；尚无未發版提交
+- 目前版本：`v5.22.16`（`platform/version.go`）；未發版提交包含診斷工作階段／判讀、VS Code 發版工作與版本防呆（下一個版本為 `v5.22.17`）
 - 發版方式：`pwsh scripts/bump-version.ps1 -Release`（未給 `-Notes` 時自動以本批提交產生條目）
 - 本地建置／部署：`pwsh scripts/tools/local-deploy.ps1 -Deploy`（見 [docs/local-build.md](docs/local-build.md)）
 
@@ -81,6 +81,13 @@
 - [x] 幀率探測失敗回報 — 改為 200 + reason（timeout/no-frames/failed），介面顯示原因並保留舊值標記
 - [x] 轉播執行紀錄持久化 — 最近 10 場寫入 `SRS_FORWARD_SESSIONS:<platform>`
 - [x] 時間軸側錄失敗可見 — meta 記錄錯誤碼與細節，查詢時推導 done／open／stale／failed，介面以警示色顯示「擷取失敗（未取得封包）」與「未收尾」
+
+### SRS 核心替換與升級（評估）
+
+兩條路線分開追蹤，不混在同一次升級：
+
+- [ ] **上游 SRS 8.0 評估（外部控制）** — 目前 `7.0.218` 已是 7.x 最新（`v7.0-b0`），不直接在正式 release 升 8.0 dev；後續由上游決定修正節奏，我們只追蹤 8.0 穩定版與與 Oryx 相依的修正（hooks、HTTP-FLV late-join、DVR、RAW reload、`on_play`/`on_publish` 拒絕回報），必要時以 `SRS_IMAGE=ossrs/srs:v8.0-d4` 建 `oryx:local-srs`，在隔離容器跑 `srs-contract.sh` 與三個 forward 整合測試，確認契約與行為後才評估列入 release
+- [ ] **自控核心 `F:\srs`（TwhomeGH/srs-win）Linux 部分驗證** — 以 SRS `v7.0.89` 為基礎的 Windows 原生移植，有 `linux-build.yml` 與 Linux 建置部分，但 Linux 端尚未驗證能產出與 `ossrs/srs:7` 相同的映像契約；需先在隔離容器建置、執行 `srs-contract.sh` 與 forward 整合測試，確認前不進正式映像。此線由我們控制修正與 cherry-pick，需另外決定長期維護流程（同步上游、映像發佈、回滾）
 
 ### 設定頁
 
