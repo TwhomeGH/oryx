@@ -15,7 +15,10 @@ export default function DiagSessions({activeStreams = []}) {
 
   const load = React.useCallback(() => {
     axios.post('/terraform/v1/mgmt/diag/session', {action: 'list'}, {headers: Token.loadBearerHeader()})
-      .then(res => setData(res.data?.data || {sessions: []}))
+      .then(res => {
+        const d = res.data?.data || {};
+        setData({sessions: Array.isArray(d.sessions) ? d.sessions : []});
+      })
       .catch(() => {});
   }, []);
   React.useEffect(() => {
@@ -83,6 +86,7 @@ export default function DiagSessions({activeStreams = []}) {
     ...((selected.fresh?.windows || []).map(w => ({...w, tap: t('console.diagSessionFreshTap')}))),
   ].sort((a, b) => (a.start < b.start ? -1 : 1)) : [];
 
+  const sessions = Array.isArray(data.sessions) ? data.sessions : [];
   return (<>
     <div className="text-muted small mb-2">{t('console.diagSessionHint')}</div>
     <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
@@ -92,8 +96,8 @@ export default function DiagSessions({activeStreams = []}) {
       <span className="text-muted small">{t('console.diagSessionMoveHint')}</span>
     </div>
     {err && <Alert variant="danger" className="py-1 mb-2">{err}</Alert>}
-    {data.sessions.length === 0 && <div className="text-muted small mb-2">{t('console.diagSessionEmpty')}</div>}
-    {data.sessions.length > 0 && <Table size="sm" borderless responsive className="mb-0 align-middle">
+    {sessions.length === 0 && <div className="text-muted small mb-2">{t('console.diagSessionEmpty')}</div>}
+    {sessions.length > 0 && <Table size="sm" borderless responsive className="mb-0 align-middle">
       <thead><tr>
         <th className="small">{t('console.diagSessionColTime')}</th>
         <th className="small">{t('console.diagSessionColStream')}</th>
@@ -105,7 +109,7 @@ export default function DiagSessions({activeStreams = []}) {
         <th></th>
       </tr></thead>
       <tbody>
-        {data.sessions.map(s => (
+        {sessions.map(s => (
           <tr key={s.id} className="small">
             <td className="text-muted text-nowrap">{new Date(s.startedAt).toLocaleString()}</td>
             <td><code>{s.stream}</code></td>

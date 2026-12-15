@@ -21,6 +21,7 @@ import (
 // arrived at 37-38/s, and the RTMP and HTTP-FLV consumers agreed with the SRS counter, so the loss
 // was upstream of Oryx; this block makes that comparison visible without a packet capture.
 
+// SRS_CACHE_STREAM_INGEST holds the previous counter sample and computed rates per stream.
 const (
 	// SRS_CACHE_STREAM_INGEST holds the previous counter sample and the computed rates per stream.
 	SRS_CACHE_STREAM_INGEST = "SRS_CACHE_STREAM_INGEST"

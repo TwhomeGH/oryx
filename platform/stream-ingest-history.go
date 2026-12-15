@@ -13,6 +13,7 @@ import (
 // 10s into a bounded Redis ring keeps roughly two hours per stream, so the dips are inspectable
 // without a packet capture or a live page.
 
+// SRS_STREAM_INGEST_HISTORY is the Redis key prefix for the per-stream ingest-rate history ring.
 const (
 	SRS_STREAM_INGEST_HISTORY = "SRS_STREAM_INGEST_HISTORY:"
 	// 720 points at one per 10s is about two hours.
