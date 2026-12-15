@@ -123,16 +123,28 @@
                 <span id="serverSessionStatus" class="text-dim fs-12">尚未載入</span>
             </div>
             <div class="card-body">
-                <div class="form-row mb-12" style="flex-wrap:wrap;align-items:center;">
-                    <span class="text-dim fs-12">總長</span>
-                    <input id="serverSessionTotal" type="number" min="1" max="30" value="9" class="form-input" style="max-width:72px;flex:0 0 auto;">
-                    <span class="text-dim fs-12">分 · 新連線於</span>
-                    <input id="serverSessionFresh" type="number" min="0" max="29" value="4" class="form-input" style="max-width:72px;flex:0 0 auto;">
-                    <span class="text-dim fs-12">分</span>
-                    <button id="serverSessionStart" class="btn btn-primary btn-sm">開始</button>
+                <div class="text-dim fs-12 mb-12">同時監測「全程連線」與「中途新連線」：只有新連線偏高時，代表它只是追上 SRS 快取，不是來源異常。</div>
+                <div class="form-row" style="flex-wrap:wrap;align-items:center;">
+                    <label class="text-dim fs-12" for="serverSessionPreset">診斷長度</label>
+                    <select id="serverSessionPreset" class="form-input" style="max-width:230px;flex:0 0 auto;">
+                        <option value="120:30">快速（2 分鐘）</option>
+                        <option value="540:240" selected>標準（9 分鐘）</option>
+                        <option value="900:360">深入（15 分鐘）</option>
+                        <option value="custom">自訂…</option>
+                    </select>
+                    <button id="serverSessionStart" class="btn btn-primary btn-sm">開始診斷</button>
                     <button id="serverSessionStop" class="btn btn-secondary btn-sm hidden">停止</button>
                 </div>
-                <div id="serverSessionSummary" class="fs-13">需要平台登入才能啟動；一般觀眾不受影響。</div>
+                <div id="serverSessionAdvanced" class="form-row hidden" style="flex-wrap:wrap;align-items:center;margin-top:8px;">
+                    <label class="text-dim fs-12" for="serverSessionTotal">監測總長</label>
+                    <input id="serverSessionTotal" type="number" min="1" max="30" value="9" class="form-input" style="max-width:72px;flex:0 0 auto;">
+                    <span class="text-dim fs-12">分</span>
+                    <label class="text-dim fs-12" for="serverSessionFresh">新連線加入</label>
+                    <input id="serverSessionFresh" type="number" min="0" max="29" value="4" class="form-input" style="max-width:72px;flex:0 0 auto;">
+                    <span class="text-dim fs-12">分</span>
+                </div>
+                <div id="serverSessionPlan" class="text-dim fs-12" style="margin-top:8px;"></div>
+                <div id="serverSessionSummary" class="fs-13" style="margin-top:4px;">需要平台登入才能啟動；一般觀眾不受影響。</div>
             </div>
         </div>
         <div id="diagBanner" class="alert alert-danger hidden" role="alert">

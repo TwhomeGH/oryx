@@ -2776,10 +2776,44 @@ function serverSessionStatus(text) {
   if (el) el.textContent = text;
 }
 
+function serverSessionDurationText(sec) {
+  if (sec >= 60 && sec % 60 === 0) return (sec / 60) + ' 分鐘';
+  return sec + ' 秒';
+}
+
+function serverSessionJoinText(sec) {
+  if (sec >= 60 && sec % 60 === 0) return '第 ' + (sec / 60) + ' 分鐘';
+  return '第 ' + sec + ' 秒';
+}
+
+function serverSessionPreset() {
+  var sel = document.getElementById('serverSessionPreset');
+  if (sel && sel.value !== 'custom') {
+    var parts = sel.value.split(':');
+    return {totalSec: parseInt(parts[0], 10), freshSec: parseInt(parts[1], 10)};
+  }
+  var total = parseInt(document.getElementById('serverSessionTotal').value, 10) || 9;
+  var fresh = parseInt(document.getElementById('serverSessionFresh').value, 10) || 0;
+  return {totalSec: total * 60, freshSec: fresh * 60};
+}
+
+function updateServerSessionPlan() {
+  var sel = document.getElementById('serverSessionPreset');
+  var adv = document.getElementById('serverSessionAdvanced');
+  var plan = document.getElementById('serverSessionPlan');
+  if (!sel || !adv || !plan) return;
+  adv.classList.toggle('hidden', sel.value !== 'custom');
+  if (serverSessionState.active) return;
+  var p = serverSessionPreset();
+  plan.textContent = '將監測 ' + serverSessionDurationText(p.totalSec) + '；' +
+    serverSessionJoinText(p.freshSec) + '加開新連線，比對是否只是追上 SRS 快取。';
+}
+
 function renderServerSession(sessions, active) {
   var summary = document.getElementById('serverSessionSummary');
   var start = document.getElementById('serverSessionStart');
   var stop = document.getElementById('serverSessionStop');
+  var plan = document.getElementById('serverSessionPlan');
   if (!summary || !start || !stop) return;
   var app = getAppKey() || 'live';
   var stream = getStreamKey() || '';
@@ -2791,21 +2825,29 @@ function renderServerSession(sessions, active) {
   serverSessionStatus(loadPlatformBearer() ? (running ? '進行中' : '待命') : '需要平台登入');
   start.disabled = !loadPlatformBearer();
   stop.disabled = !loadPlatformBearer();
+  if (running && latest && plan) {
+    plan.textContent = '正在監測：全程 ' + serverSessionDurationText(latest.totalSec || 0) +
+      '；' + serverSessionJoinText(latest.freshAfterSec || 0) + '加開新連線。';
+  } else {
+    updateServerSessionPlan();
+  }
   if (!latest) {
-    summary.textContent = '此串流尚無工作階段；按「開始」會在伺服器開 long/fresh 兩路唯讀 reader。';
+    summary.textContent = '此串流尚無診斷紀錄；按「開始診斷」即可在伺服器端同時開全程與新連線兩路唯讀 reader。';
     return;
   }
+  var statusText = {running: '進行中', done: '完成', stopped: '已停止', error: '失敗', interrupted: '中斷'}[latest.status] || latest.status;
   var freshFirst = latest.freshFirstRatio;
-  summary.textContent = '狀態 ' + latest.status +
-    ' · 長期內容 ' + (latest.longAvgContent ? latest.longAvgContent.toFixed(1) + '/秒' : '—') +
+  summary.textContent = '上次：' + statusText +
+    ' · 全程平均 ' + (latest.longAvgContent ? latest.longAvgContent.toFixed(1) + '/秒' : '—') +
     ' · 新連線首窗 ' + (freshFirst ? freshFirst.toFixed(2) : '—') +
-    ' · 窗口 ' + (latest.longWindows || 0) + '/' + (latest.freshWindows || 0) +
-    (freshFirst > 1.05 ? '（首窗為追趕緩衝）' : '');
+    (freshFirst > 1.05 ? '（追上快取，非來源異常）' : '') +
+    ' · 窗口 ' + (latest.longWindows || 0) + '/' + (latest.freshWindows || 0);
 }
 
 function refreshServerSession() {
   if (!loadPlatformBearer()) {
     serverSessionStatus('需要平台登入');
+    updateServerSessionPlan();
     return;
   }
   serverSessionRequest({action: 'list'}).then(function (data) {
@@ -2821,13 +2863,20 @@ function refreshServerSession() {
 }
 
 function startServerSession() {
-  var total = parseInt(document.getElementById('serverSessionTotal').value, 10) || 9;
-  var fresh = parseInt(document.getElementById('serverSessionFresh').value, 10) || 0;
+  var p = serverSessionPreset();
+  var summary = document.getElementById('serverSessionSummary');
+  if (p.totalSec < 60 || p.totalSec > 1800) {
+    if (summary) summary.textContent = '監測總長需介於 1–30 分鐘。';
+    return;
+  }
+  if (p.freshSec < 0 || p.freshSec >= p.totalSec - 30) {
+    if (summary) summary.textContent = '新連線加入時間需比監測結束至少早 30 秒。';
+    return;
+  }
   serverSessionRequest({
     action: 'start', stream: (getAppKey() || 'live') + '/' + (getStreamKey() || ''),
-    totalSec: total * 60, freshAfterSec: fresh * 60,
+    totalSec: p.totalSec, freshAfterSec: p.freshSec,
   }).then(function () { refreshServerSession(); }).catch(function (e) {
-    var summary = document.getElementById('serverSessionSummary');
     if (summary) summary.textContent = '啟動失敗：' + e.message;
   });
 }
@@ -3484,6 +3533,9 @@ document.getElementById('rtcStopBtn').addEventListener('click', stopRtcAnalysis)
 // Server-side diagnostic session: same page as the player diagnostics, one shared session.
 document.getElementById('serverSessionStart').addEventListener('click', startServerSession);
 document.getElementById('serverSessionStop').addEventListener('click', stopServerSession);
+document.getElementById('serverSessionPreset').addEventListener('change', updateServerSessionPlan);
+document.getElementById('serverSessionTotal').addEventListener('input', updateServerSessionPlan);
+document.getElementById('serverSessionFresh').addEventListener('input', updateServerSessionPlan);
 setInterval(function () {
   if (document.visibilityState === 'visible') refreshServerSession();
 }, 5000);
