@@ -42,6 +42,7 @@ type diagWindow struct {
 	MaxGapMs       int64    `json:"maxGapMs"`
 	GapCount1s     int      `json:"gapCount1s"`
 	ContentPerSec  float64  `json:"contentPerSec"`
+	ExpectedPerSec float64  `json:"expectedPerSec,omitempty"`
 	DeliveryPerSec float64  `json:"deliveryPerSec"`
 	DeliveryRatio  float64  `json:"deliveryContentRatio"`
 	Backlog        bool     `json:"backlog"`
@@ -71,6 +72,12 @@ type diagSession struct {
 	FreshFirstRatio float64  `json:"freshFirstRatio,omitempty"`
 	LongWindows     int      `json:"longWindows,omitempty"`
 	FreshWindows    int      `json:"freshWindows,omitempty"`
+	ExpectedPerSec  float64  `json:"expectedPerSec,omitempty"`
+	Verdict         string   `json:"verdict,omitempty"`
+	BacklogWindows  int      `json:"backlogWindows,omitempty"`
+	AnomalyWindows  int      `json:"anomalyWindows,omitempty"`
+	MaxGapMs        int64    `json:"maxGapMs,omitempty"`
+	PtsRollbacks    int      `json:"ptsRollbacks,omitempty"`
 	Note            string   `json:"note,omitempty"`
 }
 
@@ -466,7 +473,7 @@ func (w *diagWindowBuilder) finish(start, end time.Time) *diagWindow {
 		Start: start.Format(time.RFC3339), Seconds: round3(sec),
 		AudioPackets: w.audioPackets, AudioKbps: round1(float64(w.audioBytes*8) / 1024 / sec),
 		VideoPackets: w.videoPackets, PtsRollbacks: len(w.rollbacks),
-		MaxGapMs: w.maxGap, GapCount1s: w.gap1s,
+		MaxGapMs: w.maxGap, GapCount1s: w.gap1s, ExpectedPerSec: round2(w.expected),
 	}
 	if len(w.rollbacks) > 0 {
 		win.PtsRollbackMax = w.rollbacks[0]
@@ -521,6 +528,71 @@ func diagTapAvg(tap *diagTap) float64 {
 	}
 	return round2(sum / float64(len(tap.Windows)))
 }
+
+// diagSummarize derives the fields every client needs (console list and pushdiag card) so the
+// interpretation cannot drift between the two pages. The verdict is deliberately about the two
+// questions a session can answer: is the source short, and is the fresh reader just catching up?
+func diagSummarize(s *diagSession) {
+	if s == nil {
+		return
+	}
+	s.LongWindows = 0
+	s.FreshWindows = 0
+	s.LongAvgContent = 0
+	s.FreshFirstRatio = 0
+	s.ExpectedPerSec = 0
+	s.BacklogWindows = 0
+	s.AnomalyWindows = 0
+	s.MaxGapMs = 0
+	s.PtsRollbacks = 0
+	if s.Long != nil {
+		s.LongWindows = len(s.Long.Windows)
+		s.LongAvgContent = diagTapAvg(s.Long)
+		for _, w := range s.Long.Windows {
+			diagMergeWindowSummary(s, w)
+		}
+	}
+	if s.Fresh != nil {
+		s.FreshWindows = len(s.Fresh.Windows)
+		if len(s.Fresh.Windows) > 0 {
+			s.FreshFirstRatio = s.Fresh.Windows[0].DeliveryRatio
+		}
+		for _, w := range s.Fresh.Windows {
+			diagMergeWindowSummary(s, w)
+		}
+	}
+	s.Verdict = diagVerdict(s)
+}
+
+func diagMergeWindowSummary(s *diagSession, w *diagWindow) {
+	if w == nil {
+		return
+	}
+	if s.ExpectedPerSec == 0 && w.ExpectedPerSec > 0 {
+		s.ExpectedPerSec = w.ExpectedPerSec
+	}
+	if w.Backlog {
+		s.BacklogWindows++
+	}
+	s.AnomalyWindows += len(w.Anomalies)
+	if w.MaxGapMs > s.MaxGapMs {
+		s.MaxGapMs = w.MaxGapMs
+	}
+	s.PtsRollbacks += w.PtsRollbacks
+}
+
+func diagVerdict(s *diagSession) string {
+	if s.LongWindows == 0 {
+		return "incomplete"
+	}
+	if s.AnomalyWindows > 0 || (s.ExpectedPerSec > 0 && s.LongAvgContent < s.ExpectedPerSec*0.95) {
+		return "source-low"
+	}
+	if s.FreshFirstRatio >= 1.05 {
+		return "cache-catchup"
+	}
+	return "normal"
+}
 func round2(v float64) float64 { return float64(int64(v*100+0.5)) / 100 }
 func round3(v float64) float64 { return float64(int64(v*1000+0.5)) / 1000 }
 
@@ -548,15 +620,8 @@ func diagList(ctx context.Context) ([]*diagSession, error) {
 			s.Status = "interrupted"
 		}
 		// The list is polled every few seconds; shipping every window would make it heavy. Keep
-		// the derived numbers and let "get" return the full window table.
-		s.LongAvgContent = diagTapAvg(s.Long)
-		if s.Fresh != nil && len(s.Fresh.Windows) > 0 {
-			s.FreshFirstRatio = s.Fresh.Windows[0].DeliveryRatio
-			s.FreshWindows = len(s.Fresh.Windows)
-		}
-		if s.Long != nil {
-			s.LongWindows = len(s.Long.Windows)
-		}
+		// the derived verdict and numbers and let "get" return the full window table.
+		diagSummarize(s)
 		s.Long, s.Fresh = nil, nil
 	}
 	if len(out) > 20 {
@@ -570,6 +635,7 @@ func diagGet(ctx context.Context, id string) (*diagSession, error) {
 		return nil, errors.New("redis not available")
 	}
 	if live := diagSnapshot(); live != nil && live.ID == id {
+		diagSummarize(live)
 		return live, nil
 	}
 	raw, err := rdb.HGet(ctx, SRS_DIAG_SESSIONS, id).Result()
@@ -580,6 +646,7 @@ func diagGet(ctx context.Context, id string) (*diagSession, error) {
 	if err := json.Unmarshal([]byte(raw), &s); err != nil {
 		return nil, errors.Wrapf(err, "unmarshal session")
 	}
+	diagSummarize(&s)
 	return &s, nil
 }
 

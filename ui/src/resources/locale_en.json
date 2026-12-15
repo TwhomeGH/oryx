@@ -1395,7 +1395,16 @@
       "diagSessionFreshTap": "Fresh",
       "diagSessionOpen": "Open in push diagnostics",
       "diagSessionOpenShort": "Open",
-      "diagSessionMoveHint": "Start/stop now lives on the push diagnostics page and shares one session with the player data."
+      "diagSessionMoveHint": "Start/stop now lives on the push diagnostics page and shares one session with the player data.",
+      "diagSessionColVerdict": "Verdict",
+      "diagSessionColWindows": "Windows (long/fresh)",
+      "diagSessionExpected": "expected {{v}}",
+      "diagSessionCatchupShort": "catch-up",
+      "diagSessionDetailSummary": "Verdict: long avg {{avg}}/s (expected {{expected}}) · fresh first window {{fresh}} · max audio gap {{gap}} ms · PTS rollbacks {{rollbacks}} · anomaly windows {{anomalies}}",
+      "diagVerdict_cache-catchup": "Cache catch-up (source OK)",
+      "diagVerdict_source-low": "Source content low",
+      "diagVerdict_normal": "Normal",
+      "diagVerdict_incomplete": "Not enough data"
     }
   },
   "meta": {

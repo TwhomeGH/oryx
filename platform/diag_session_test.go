@@ -54,6 +54,47 @@ func TestDiagWindowBacklog(t *testing.T) {
 	}
 }
 
+func TestDiagSummarizeVerdict(t *testing.T) {
+	makeSession := func(longContent, freshFirstRatio float64, anomalies []string) *diagSession {
+		return &diagSession{
+			Long: &diagTap{Windows: []*diagWindow{{
+				ContentPerSec: longContent, ExpectedPerSec: 48000.0 / 1024, Anomalies: anomalies,
+			}}},
+			Fresh: &diagTap{Windows: []*diagWindow{{
+				ContentPerSec: longContent, ExpectedPerSec: 48000.0 / 1024,
+				DeliveryRatio: freshFirstRatio, Backlog: freshFirstRatio >= 1.05,
+			}}},
+		}
+	}
+
+	cache := makeSession(46.9, 1.15, []string{})
+	diagSummarize(cache)
+	if cache.Verdict != "cache-catchup" {
+		t.Fatalf("healthy source + backlog fresh = %v, want cache-catchup", cache.Verdict)
+	}
+	if cache.ExpectedPerSec != 48000.0/1024 {
+		t.Fatalf("expectedPerSec = %v", cache.ExpectedPerSec)
+	}
+
+	short := makeSession(37.0, 1.15, []string{})
+	diagSummarize(short)
+	if short.Verdict != "source-low" {
+		t.Fatalf("short source = %v, want source-low", short.Verdict)
+	}
+
+	normal := makeSession(46.9, 1.0, []string{})
+	diagSummarize(normal)
+	if normal.Verdict != "normal" {
+		t.Fatalf("no backlog = %v, want normal", normal.Verdict)
+	}
+
+	incomplete := &diagSession{Long: &diagTap{}, Fresh: &diagTap{}}
+	diagSummarize(incomplete)
+	if incomplete.Verdict != "incomplete" {
+		t.Fatalf("empty session = %v, want incomplete", incomplete.Verdict)
+	}
+}
+
 func TestDiagAACRate(t *testing.T) {
 	// AAC-LC 48kHz: 0x11 0x90 carries AOT=2 and sampling index 3.
 	payload := []byte{0xAF, 0x00, 0x11, 0x90}

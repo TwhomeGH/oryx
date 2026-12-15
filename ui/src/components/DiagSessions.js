@@ -60,6 +60,22 @@ export default function DiagSessions({activeStreams = []}) {
     const [bg, label] = map[status] || ['secondary', status];
     return <Badge bg={bg}>{label}</Badge>;
   };
+  const verdictBadge = (verdict) => {
+    const map = {
+      'cache-catchup': 'info',
+      'source-low': 'danger',
+      'normal': 'success',
+      'incomplete': 'secondary',
+    };
+    const label = {
+      'cache-catchup': t('console.diagVerdict_cache-catchup'),
+      'source-low': t('console.diagVerdict_source-low'),
+      'normal': t('console.diagVerdict_normal'),
+      'incomplete': t('console.diagVerdict_incomplete'),
+    }[verdict];
+    if (!label) return null;
+    return <Badge bg={map[verdict] || 'secondary'}>{label}</Badge>;
+  };
   const num = (v, digits = 2) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(digits) : '—');
 
   const windows = selected ? [
@@ -82,8 +98,10 @@ export default function DiagSessions({activeStreams = []}) {
         <th className="small">{t('console.diagSessionColTime')}</th>
         <th className="small">{t('console.diagSessionColStream')}</th>
         <th className="small">{t('console.diagSessionColStatus')}</th>
+        <th className="small">{t('console.diagSessionColVerdict')}</th>
         <th className="small text-end">{t('console.diagSessionColLong')}</th>
         <th className="small text-end">{t('console.diagSessionColFresh')}</th>
+        <th className="small text-end">{t('console.diagSessionColWindows')}</th>
         <th></th>
       </tr></thead>
       <tbody>
@@ -92,8 +110,16 @@ export default function DiagSessions({activeStreams = []}) {
             <td className="text-muted text-nowrap">{new Date(s.startedAt).toLocaleString()}</td>
             <td><code>{s.stream}</code></td>
             <td>{statusBadge(s.status)}</td>
-            <td className="text-end">{num(s.longAvgContent, 1)}</td>
-            <td className="text-end">{num(s.freshFirstRatio, 2)}</td>
+            <td>{verdictBadge(s.verdict)}</td>
+            <td className="text-end">
+              {num(s.longAvgContent, 1)}
+              {s.expectedPerSec > 0 && <div className="text-muted" style={{fontSize: 11}}>{t('console.diagSessionExpected', {v: num(s.expectedPerSec, 1)})}</div>}
+            </td>
+            <td className="text-end">
+              {num(s.freshFirstRatio, 2)}
+              {s.freshFirstRatio > 1.05 && <div className="text-info" style={{fontSize: 11}}>{t('console.diagSessionCatchupShort')}</div>}
+            </td>
+            <td className="text-end">{s.longWindows || 0} / {s.freshWindows || 0}</td>
             <td className="text-nowrap text-end">
               <Button size="sm" variant="outline-secondary" className="me-1" onClick={() => view(s.id)}>
                 {t('console.diagSessionView')}
@@ -112,9 +138,17 @@ export default function DiagSessions({activeStreams = []}) {
     {selected && <>
       <div className="small fw-bold mt-3 mb-1">
         {t('console.diagSessionDetail', {id: selected.id})}
-        <span className="text-muted ms-2">
-          {t('console.diagSessionFreshNote', {ratio: num(selected.fresh?.windows?.[0]?.deliveryContentRatio ?? selected.freshFirstRatio, 2)})}
-        </span>
+        {verdictBadge(selected.verdict)}
+      </div>
+      <div className="text-muted small mb-1">
+        {t('console.diagSessionDetailSummary', {
+          avg: num(selected.longAvgContent, 1),
+          expected: num(selected.expectedPerSec, 1),
+          fresh: num(selected.fresh?.windows?.[0]?.deliveryContentRatio ?? selected.freshFirstRatio, 2),
+          gap: selected.maxGapMs || 0,
+          rollbacks: selected.ptsRollbacks || 0,
+          anomalies: selected.anomalyWindows || 0,
+        })}
       </div>
       <div style={{maxHeight: 260, overflowY: 'auto'}}>
         <Table size="sm" borderless className="mb-0">

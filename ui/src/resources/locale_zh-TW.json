@@ -1395,7 +1395,16 @@
       "diagSessionFreshTap": "新連線",
       "diagSessionOpen": "在推流診斷開啟",
       "diagSessionOpenShort": "開啟診斷",
-      "diagSessionMoveHint": "開始／停止已移到推流診斷頁，與播放端資料共用同一個工作階段。"
+      "diagSessionMoveHint": "開始／停止已移到推流診斷頁，與播放端資料共用同一個工作階段。",
+      "diagSessionColVerdict": "判讀",
+      "diagSessionColWindows": "視窗（全程/新連線）",
+      "diagSessionExpected": "預期 {{v}}",
+      "diagSessionCatchupShort": "快取追趕",
+      "diagSessionDetailSummary": "判讀：全程平均 {{avg}}/秒（預期 {{expected}}）· 新連線首窗 {{fresh}} · 最大音訊間隔 {{gap}} ms · PTS 回退 {{rollbacks}} · 異常窗 {{anomalies}}",
+      "diagVerdict_cache-catchup": "快取追趕（來源正常）",
+      "diagVerdict_source-low": "來源內容偏低",
+      "diagVerdict_normal": "正常",
+      "diagVerdict_incomplete": "資料不足"
     }
   },
   "meta": {

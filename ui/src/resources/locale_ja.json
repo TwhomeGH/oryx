@@ -1160,7 +1160,16 @@
       "diagSessionFreshTap": "新規",
       "diagSessionOpen": "プッシュ診断で開く",
       "diagSessionOpenShort": "開く",
-      "diagSessionMoveHint": "開始／停止はプッシュ診断ページに移動し、プレイヤー情報と同じセッションを共有します。"
+      "diagSessionMoveHint": "開始／停止はプッシュ診断ページに移動し、プレイヤー情報と同じセッションを共有します。",
+      "diagSessionColVerdict": "判定",
+      "diagSessionColWindows": "窓（長期/新規）",
+      "diagSessionExpected": "期待 {{v}}",
+      "diagSessionCatchupShort": "キャッシュ追いかけ",
+      "diagSessionDetailSummary": "判定：長期平均 {{avg}}/秒（期待 {{expected}}）· 新規初窓 {{fresh}} · 最大音声間隔 {{gap}} ms · PTS 巻き戻し {{rollbacks}} · 異常窓 {{anomalies}}",
+      "diagVerdict_cache-catchup": "キャッシュ追いかけ（ソース正常）",
+      "diagVerdict_source-low": "ソース内容が少ない",
+      "diagVerdict_normal": "正常",
+      "diagVerdict_incomplete": "データ不足"
     },
     "openapi": {
       "title": "プラットフォーム API キー（OpenAPI）",

@@ -2809,8 +2809,40 @@ function updateServerSessionPlan() {
     serverSessionJoinText(p.freshSec) + '加開新連線，比對是否只是追上 SRS 快取。';
 }
 
+function serverSessionVerdictText(v) {
+  return {
+    'cache-catchup': '新連線追上 SRS 快取（來源正常）',
+    'source-low': '來源內容偏低',
+    'normal': '全程與新連線都正常',
+    'incomplete': '資料不足',
+  }[v] || '';
+}
+
+function serverSessionVerdictDetail(latest, running) {
+  if (running) return '全程與新連線 reader 正在收集窗口；結束後才給出最終判讀。';
+  var avg = latest.longAvgContent || 0;
+  var expected = latest.expectedPerSec || 0;
+  var pct = expected > 0 ? Math.round(avg / expected * 100) : 0;
+  var fresh = latest.freshFirstRatio || 0;
+  if (latest.verdict === 'cache-catchup') {
+    return '全程平均 ' + avg.toFixed(1) + '/秒符合預期（' + expected.toFixed(1) + '），新連線首窗 ' +
+      fresh.toFixed(2) + ' 只是追上 SRS 快取；不能當成來源時間軸變快。';
+  }
+  if (latest.verdict === 'source-low') {
+    return '全程平均 ' + avg.toFixed(1) + '/秒低於預期 ' + expected.toFixed(1) + '（' + pct +
+      '%），異常窗 ' + (latest.anomalyWindows || 0) + ' 個；判斷是來源真的少送。';
+  }
+  if (latest.verdict === 'normal') {
+    return '全程平均符合預期，新連線首窗 ' + fresh.toFixed(2) +
+      ' 也沒有追上快取；若播放端仍有缺口，要往播放端或網路查。';
+  }
+  return '尚未取得足夠窗口；可延長監測長度後再跑一次。';
+}
+
 function renderServerSession(sessions, active) {
   var summary = document.getElementById('serverSessionSummary');
+  var verdictEl = document.getElementById('serverSessionVerdict');
+  var verdictDetailEl = document.getElementById('serverSessionVerdictDetail');
   var start = document.getElementById('serverSessionStart');
   var stop = document.getElementById('serverSessionStop');
   var plan = document.getElementById('serverSessionPlan');
@@ -2832,16 +2864,99 @@ function renderServerSession(sessions, active) {
     updateServerSessionPlan();
   }
   if (!latest) {
+    if (verdictEl) verdictEl.textContent = '';
+    if (verdictDetailEl) verdictDetailEl.textContent = '';
     summary.textContent = '此串流尚無診斷紀錄；按「開始診斷」即可在伺服器端同時開全程與新連線兩路唯讀 reader。';
+    refreshServerSessionDetail(null);
     return;
   }
   var statusText = {running: '進行中', done: '完成', stopped: '已停止', error: '失敗', interrupted: '中斷'}[latest.status] || latest.status;
   var freshFirst = latest.freshFirstRatio;
-  summary.textContent = '上次：' + statusText +
-    ' · 全程平均 ' + (latest.longAvgContent ? latest.longAvgContent.toFixed(1) + '/秒' : '—') +
-    ' · 新連線首窗 ' + (freshFirst ? freshFirst.toFixed(2) : '—') +
-    (freshFirst > 1.05 ? '（追上快取，非來源異常）' : '') +
-    ' · 窗口 ' + (latest.longWindows || 0) + '/' + (latest.freshWindows || 0);
+  var avg = latest.longAvgContent ? latest.longAvgContent.toFixed(1) : '—';
+  var expected = latest.expectedPerSec ? latest.expectedPerSec.toFixed(1) : '—';
+  var verdict = running ? '尚未結束，先看即時窗口' : serverSessionVerdictText(latest.verdict);
+  if (verdictEl) verdictEl.textContent = '判讀：' + (verdict || '—');
+  if (verdictDetailEl) verdictDetailEl.textContent = serverSessionVerdictDetail(latest, !!running);
+  var metrics = [
+    '全程平均 ' + avg + '/秒（預期 ' + expected + '）',
+    '新連線首窗 ' + (freshFirst ? freshFirst.toFixed(2) : '—') +
+      (freshFirst > 1.05 ? '（追上 SRS 快取，非來源異常）' : ''),
+    '最大音訊間隔 ' + (latest.maxGapMs || 0) + ' ms',
+    'PTS 回退 ' + (latest.ptsRollbacks || 0),
+    '異常窗 ' + (latest.anomalyWindows || 0),
+    '窗口 ' + (latest.longWindows || 0) + '/' + (latest.freshWindows || 0),
+  ];
+  summary.textContent = '上次：' + statusText + ' · ' + metrics.join(' · ');
+  refreshServerSessionDetail(latest);
+}
+
+function refreshServerSessionDetail(latest) {
+  var details = document.getElementById('serverSessionDetails');
+  var wrap = document.getElementById('serverSessionWindows');
+  if (!details || !wrap) return;
+  if (!latest) {
+    details.classList.add('hidden');
+    wrap.textContent = '';
+    serverSessionState.detailSig = '';
+    return;
+  }
+  var sig = latest.id + ':' + latest.status + ':' + (latest.longWindows || 0) + ':' + (latest.freshWindows || 0);
+  if (serverSessionState.detailSig === sig) return;
+  serverSessionState.detailSig = sig;
+  serverSessionRequest({action: 'get', id: latest.id}).then(function (s) {
+    if (serverSessionState.detailSig !== sig) return;
+    renderServerSessionWindows(s);
+  }).catch(function () {});
+}
+
+function renderServerSessionWindows(s) {
+  var details = document.getElementById('serverSessionDetails');
+  var wrap = document.getElementById('serverSessionWindows');
+  if (!details || !wrap) return;
+  var rows = [];
+  ((s.long && s.long.windows) || []).forEach(function (w) { rows.push({w: w, tap: '全程'}); });
+  ((s.fresh && s.fresh.windows) || []).forEach(function (w) { rows.push({w: w, tap: '新連線'}); });
+  rows.sort(function (a, b) { return a.w.start < b.w.start ? -1 : 1; });
+  if (!rows.length) {
+    details.classList.add('hidden');
+    wrap.textContent = '';
+    return;
+  }
+  var table = document.createElement('table');
+  table.className = 'diag-table';
+  var head = document.createElement('thead');
+  head.innerHTML = '<tr><th>Reader</th><th>時間</th><th>內容/秒</th><th>交付/秒</th><th>交付/內容</th><th>間隔 ms</th><th>PTS 回退</th><th>標記</th></tr>';
+  table.appendChild(head);
+  var body = document.createElement('tbody');
+  rows.forEach(function (r) {
+    var w = r.w;
+    var tr = document.createElement('tr');
+    var flags = [];
+    if (w.backlog) flags.push('追趕');
+    (w.anomalies || []).forEach(function (a) { flags.push(a); });
+    var cells = [
+      r.tap,
+      w.start ? new Date(w.start).toLocaleTimeString() : '—',
+      w.contentPerSec ? w.contentPerSec.toFixed(1) : '—',
+      w.deliveryPerSec ? w.deliveryPerSec.toFixed(1) : '—',
+      w.deliveryContentRatio ? w.deliveryContentRatio.toFixed(2) : '—',
+      String(w.maxGapMs || 0),
+      String(w.ptsRollbacks || 0),
+      flags.join('、') || '—',
+    ];
+    cells.forEach(function (text) {
+      var td = document.createElement('td');
+      td.textContent = text;
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  table.appendChild(body);
+  wrap.textContent = '';
+  wrap.appendChild(table);
+  var summary = details.querySelector('summary');
+  if (summary) summary.textContent = '窗口明細（' + rows.length + ' 筆）';
+  details.classList.remove('hidden');
 }
 
 function refreshServerSession() {
