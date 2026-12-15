@@ -2643,6 +2643,10 @@ func handleMgmtStreamsKickoff(ctx context.Context, handler *http.ServeMux) {
 
 // servePlayerHTML writes a page with the asset version token replaced. Doing the substitution at
 // serve time keeps the pages plain HTML in the repo while giving every build unique asset URLs.
+//
+// The request path is used only as a lookup key into pages discovered from the fixed players/tools
+// directories; it never becomes a filesystem path. This keeps traversal and symlink tricks out of
+// the read path (and is what CodeQL's go/path-injection rule was flagging).
 func servePlayerHTML(ctx context.Context, w http.ResponseWriter, r *http.Request, root string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
@@ -2650,16 +2654,9 @@ func servePlayerHTML(ctx context.Context, w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	root = path.Clean(root)
-	fp := path.Join(root, path.Clean("/"+r.URL.Path))
-	// The join above cannot escape, but make it explicit rather than relying on that.
-	if fp != root && !strings.HasPrefix(fp, root+"/") {
-		http.NotFound(w, r)
-		return
-	}
-
-	b, err := os.ReadFile(fp)
-	if err != nil {
+	pages := loadPlayerHTMLPages(path.Clean(root))
+	b, ok := pages[path.Clean("/"+r.URL.Path)]
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
@@ -2675,6 +2672,34 @@ func servePlayerHTML(ctx context.Context, w http.ResponseWriter, r *http.Request
 	if _, err := w.Write(body); err != nil {
 		logger.Wf(ctx, "serve %v err %+v", r.URL.Path, err)
 	}
+}
+
+// loadPlayerHTMLPages reads the known HTML pages under the fixed players/tools directories. The
+// returned map is keyed by URL path; nothing from the request is used to build filesystem paths.
+func loadPlayerHTMLPages(root string) map[string][]byte {
+	pages := map[string][]byte{}
+	for _, dir := range []string{"players", "tools"} {
+		entries, err := os.ReadDir(path.Join(root, dir))
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			info, ierr := entry.Info()
+			if ierr != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			name := entry.Name()
+			if !strings.HasSuffix(strings.ToLower(name), ".html") && !strings.HasSuffix(strings.ToLower(name), ".htm") {
+				continue
+			}
+			b, rerr := os.ReadFile(path.Join(root, dir, name))
+			if rerr != nil {
+				continue
+			}
+			pages[path.Join("/", dir, name)] = b
+		}
+	}
+	return pages
 }
 
 func handleMgmtUI(ctx context.Context, handler *http.ServeMux) {

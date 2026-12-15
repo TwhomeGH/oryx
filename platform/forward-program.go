@@ -289,7 +289,7 @@ type ProgramBus struct {
 	// needs the sustained window instead of reacting to one healthy sample.
 	rescaleNormalSince time.Time
 	// rescaleAlertTimes holds recent rescale changes to detect frequent rebuilds.
-	rescaleAlertTimes []time.Time
+	rescaleAlertTimes  []time.Time
 	rescaleMeasuredEMA float64
 
 	// Measured program A/V offset samples (the last few, to compute a trend).
@@ -2521,21 +2521,28 @@ func (v *ProgramBus) probeSourceAudio(ctx context.Context) {
 			"-show_entries", "stream=bit_rate,sample_rate", "-of", "default=nw=1", url).Output()
 		if err == nil {
 			// csv=p=0 orders fields by the stream's own layout (seen: sample_rate before
-			// bit_rate), so parse named keys instead of positional columns.
-			bps, sr := 0, 0
+			// bit_rate), so parse named keys instead of positional columns. Bound both values
+			// before narrowing to int32: ffprobe output is untrusted.
+			const maxSourceSampleRate = 384000
+			const maxSourceAudioKbps = 100000
+			bps, sr := int64(0), int64(0)
 			for _, line := range strings.Split(string(out), "\n") {
 				line = strings.TrimSpace(line)
 				if v, ok := strings.CutPrefix(line, "bit_rate="); ok {
-					bps, _ = strconv.Atoi(v)
+					if n, perr := strconv.ParseInt(v, 10, 64); perr == nil && n > 0 {
+						bps = n
+					}
 				}
 				if v, ok := strings.CutPrefix(line, "sample_rate="); ok {
-					sr, _ = strconv.Atoi(v)
+					if n, perr := strconv.ParseInt(v, 10, 64); perr == nil && n > 0 {
+						sr = n
+					}
 				}
 			}
-			if bps > 0 {
-				v.setSourceAudio(int32(bps / 1000))
+			if kbps := bps / 1000; kbps > 0 && kbps <= maxSourceAudioKbps {
+				v.setSourceAudio(int32(kbps))
 			}
-			if sr > 0 {
+			if sr > 0 && sr <= maxSourceSampleRate {
 				v.setSourceSampleRate(int32(sr))
 			}
 			if bps > 0 || sr > 0 {

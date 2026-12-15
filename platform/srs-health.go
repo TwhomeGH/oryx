@@ -139,7 +139,9 @@ func rotateSrsLogIfNeeded(ctx context.Context) (int64, error) {
 			if _, cerr := io.Copy(dst, src); cerr != nil {
 				logger.Wf(context.Background(), "archive srs log err %v", cerr)
 			}
-			dst.Close()
+			if closeErr := dst.Close(); closeErr != nil {
+				logger.Wf(context.Background(), "archive srs log close err %v", closeErr)
+			}
 		}
 		src.Close()
 	}
@@ -151,7 +153,10 @@ func rotateSrsLogIfNeeded(ctx context.Context) (int64, error) {
 		return 0, errors.Wrapf(err, "truncate %v", srsLogPath)
 	}
 	if _, err := w.Write(tail); err != nil {
-		w.Close()
+		closeErr := w.Close()
+		if closeErr != nil {
+			return 0, errors.Wrapf(err, "rewrite %v (close: %v)", srsLogPath, closeErr)
+		}
 		return 0, errors.Wrapf(err, "rewrite %v", srsLogPath)
 	}
 	if err := w.Close(); err != nil {

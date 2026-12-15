@@ -342,8 +342,8 @@ def main():
         if stream_stub and stream is not None:
             try:
                 stream.close()
-            except Exception:
-                pass
+            except Exception as e:
+                print("stream close error: %s" % e, file=sys.stderr)
 
     summary = {
         "label": args.label,

@@ -1234,7 +1234,6 @@ function renderHealth() {
 
   if (elapsed > 30) {
     var fps = measureFps();
-    var recent = recentMediaRates();
     if (fps && state.sps && state.sps.fps) {
       var ratio = fps / state.sps.fps;
       if (ratio < 0.9) flags.push(badge('badge-err', '影片疑似掉幀 (量測 ' + fps.toFixed(1) + '/' + state.sps.fps.toFixed(1) + ')'));
@@ -3145,7 +3144,6 @@ function renderStreamVisibility() {
   document.getElementById('connSummary').textContent = streamRevealed ? buildFlvUrl(host, app, stream) : host + '/' + app + '/' + masked + '.flv';
   var stateEl = document.getElementById('connStateSummary');
   if (stateEl) {
-    var d = state.diag || {};
     var running = !document.getElementById('startBtn').classList.contains('hidden');
     var errs = (state.syncSeries.length >= 10 && Math.abs((state.syncSeries[state.syncSeries.length - 1] || {}).offset || 0) > 1000) ? ' · 影音偏移過大' : '';
     stateEl.textContent = running ? ('分析中' + errs) : '未啟動';

@@ -196,7 +196,7 @@
 | `/terraform/v1/mgmt/rtc/query` | 單一 | body token | reports the WebRTC configuration and live peers | | `handleMgmtRtcQuery`（rtc-diag.go） |
 | `/terraform/v1/mgmt/secret/query` | 單一 | body token | 金鑰設定 · 查詢 | | `handleMgmtSecretQuery`（service.go） |
 | `/terraform/v1/mgmt/secret/update` | 單一 | body token | Note that this API is not verified by token | `api-auth-architecture.md` | `handleMgmtSecretUpdate`（service.go） |
-| `/terraform/v1/mgmt/srs/capabilities` | 單一 | body token | exposes an API to verify whether the current SRS binary supports the features Oryx depends on | `version-and-upgrade.md` | `handleSrsCapabilities`（srs-capability.go） |
+| `/terraform/v1/mgmt/srs/capabilities` | 單一 | body token | exposes an API to verify whether the current SRS binary supports the features Oryx depends on | `custom-srs-core.md`, `version-and-upgrade.md` | `handleSrsCapabilities`（srs-capability.go） |
 | `/terraform/v1/mgmt/srs/health/query` | 單一 | ? | serves the 診斷 card | | `handleMgmtSrsHealthQuery`（srs-health.go） |
 | `/terraform/v1/mgmt/srs/hls/query` | 單一 | body token | SRS · HLS · 查詢 | | `handleMgmtSrsHlsQuery`（service.go） |
 | `/terraform/v1/mgmt/srs/hls/update` | 單一 | body token | toggles the vhost HLS master switch | | `handleMgmtSrsHlsUpdate`（service.go） |
@@ -210,7 +210,7 @@
 | `/terraform/v1/mgmt/streams/query` | 單一 | body token | 串流 · 查詢 | `api-auth-architecture.md`, `streams-query-api.md` | `handleMgmtStreamsQuery`（service.go） |
 | `/terraform/v1/mgmt/token` | 單一 | body token | 權杖 | `api-auth-architecture.md` | `handleMgmtToken`（service.go） |
 | `/terraform/v1/mgmt/tutorials` | 單一 | body token | 教學 | `api-auth-architecture.md`, `bilibili-tutorials-cache.md` | `handleMgmtTutorials`（service.go） |
-| `/terraform/v1/mgmt/versions` | 單一 | — | 版本 | `local-build.md` | `handleMgmtVersions`（service.go） |
+| `/terraform/v1/mgmt/versions` | 單一 | — | 版本 | `custom-srs-core.md`, `local-build.md`, `version-and-upgrade.md` | `handleMgmtVersions`（service.go） |
 
 ## releases（1）
 
