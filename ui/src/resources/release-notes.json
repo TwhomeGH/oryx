@@ -5,6 +5,15 @@
       "version": "v5.22.17",
       "date": "2026.12.16 02:46",
       "title": "診斷工作階段與判讀、推流診斷整合、VS Code 發版工具、自訂 SRS 核心入口與部署日誌、CodeQL 全數修正、GHCR 清理誤刪 release 修正",
+      "core": {
+        "srs": {
+          "image": "ossrs/srs:7",
+          "version": "7.0.218"
+        },
+        "valkey": {
+          "image": "valkey/valkey:8.1.10"
+        }
+      },
       "highlights": [
         "主控台與推流診斷新增伺服器端診斷工作階段（long／fresh 雙 reader）與判讀卡片",
         "發版工具：VS Code tasks、版本防呆、自訂 SRS 核心切換與部署日誌",
@@ -95,6 +104,14 @@
       "version": "v5.22.16",
       "date": "2026.11.27 08:24",
       "title": "轉播：來源時間軸偏快偵測與重縮放（auto/off/manual）、測試目標自動收尾與頁面告警、場次紀錄補齊節目源指令與來源參數、原始來源留存（opt-in）、拒絕分類建置橫幅誤判修正、稀疏來源首格延遲修正",
+      "core": {
+        "srs": {
+          "image": "ossrs/srs:7"
+        },
+        "valkey": {
+          "image": "valkey/valkey:8.1.10"
+        }
+      },
       "highlights": [],
       "changes": [
         "轉播：來源時間軸重縮放（auto/off/manual）與頁面狀態顯示",
@@ -116,6 +133,14 @@
       "version": "v5.22.15",
       "date": "2026.11.23 06:09",
       "title": "轉播可靠性與可觀測性：來源視訊停滯不再讓節目源靜默死亡、場次紀錄與時區修正、轉播告警歷史、交付延遲趨勢、節目源音畫同步量測、平台端拒絕分類，pushdiag 圖表保留與可讀性。",
+      "core": {
+        "srs": {
+          "image": "ossrs/srs:7"
+        },
+        "valkey": {
+          "image": "valkey/valkey:8.1.10"
+        }
+      },
       "highlights": [],
       "changes": [
         "轉播：每目標健康度細分（平台端拒絕分類與計數）",
@@ -131,6 +156,14 @@
       "version": "v5.22.14",
       "date": "2026.11.22 20:07",
       "title": "轉播穩定性：來源視訊停滯不再讓節目源靜默死亡（看門狗改判媒體進展、連續停滯改用備援畫面續播），輸出幀率改以實測為準（r_frame_rate 曾把 60fps 讀成 120fps），場次紀錄與時間軸側錄失敗都可見，並補上 tzdata 讓日誌時間與本地時間一致。",
+      "core": {
+        "srs": {
+          "image": "ossrs/srs:7"
+        },
+        "valkey": {
+          "image": "valkey/valkey:8.1.10"
+        }
+      },
       "highlights": [],
       "changes": [
         "轉播：時間軸側錄失敗不再是靜默空洞",
@@ -142,6 +175,14 @@
       "version": "v5.22.13",
       "date": "2026.11.21 11:56",
       "title": "API 文件基礎建設與靜態資源版本化",
+      "core": {
+        "srs": {
+          "image": "ossrs/srs:7"
+        },
+        "valkey": {
+          "image": "valkey/valkey:8.1.10"
+        }
+      },
       "highlights": [],
       "changes": [
         "文件：OpenAPI 規格與自架 API 瀏覽頁（Step 2）",
@@ -162,6 +203,14 @@
       "version": "v5.22.12",
       "date": "2026.11.20 08:55",
       "title": "推流診斷頁整批整理",
+      "core": {
+        "srs": {
+          "image": "ossrs/srs:7"
+        },
+        "valkey": {
+          "image": "valkey/valkey:8.1.10"
+        }
+      },
       "highlights": [],
       "changes": [
         "TODO：記錄轉播整合測試的偶發失敗",
@@ -180,6 +229,14 @@
       "version": "v5.22.11",
       "date": "2026.11.20 03:42",
       "title": "轉播結束流程與診斷整批修正",
+      "core": {
+        "srs": {
+          "image": "ossrs/srs:7"
+        },
+        "valkey": {
+          "image": "valkey/valkey:8.1.10"
+        }
+      },
       "highlights": [],
       "changes": [
         "測試：轉播整合測試不再把內建槽位當自訂目標",
@@ -202,6 +259,14 @@
       "version": "v5.22.10",
       "date": "2026.11.15 21:58",
       "title": "本批 4 筆提交",
+      "core": {
+        "srs": {
+          "image": "ossrs/srs:7"
+        },
+        "valkey": {
+          "image": "valkey/valkey:8.1.10"
+        }
+      },
       "highlights": [],
       "changes": [
         "轉播：CFR/VFR 判定改為實測幀間隔，並顯示量測依據",

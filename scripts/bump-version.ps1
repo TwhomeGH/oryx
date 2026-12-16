@@ -176,6 +176,25 @@ if ($Release) {
         $entryTitle = if ($count -gt 1) { "本批 $count 筆提交" } else { "發佈 $newVersion" }
     }
 
+    $srsImage = ''
+    $valkeyImage = ''
+    if (Test-Path $dockerfile) {
+        $dfText = Get-Content $dockerfile -Raw
+        if ($dfText -match '(?m)^ARG SRS_IMAGE=(\S+)') { $srsImage = $Matches[1] }
+        if ($dfText -match '(?m)^ARG VALKEY_IMAGE=(\S+)') { $valkeyImage = $Matches[1] -replace '@sha256:.*$', '' }
+    }
+    $srsVersion = ''
+    if ($srsImage -and (Get-Command docker -ErrorAction SilentlyContinue)) {
+        $null = & docker image inspect $srsImage 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $probe = & docker run --rm --network none --entrypoint /usr/local/srs/objs/srs $srsImage -v 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                $firstLine = ($probe | Select-Object -First 1)
+                if ($firstLine -match '^(\d+\.\d+\.\d+)') { $srsVersion = $Matches[1] }
+            }
+        }
+    }
+
     $highlightItems = @()
     foreach ($h in @($Highlights)) {
         if (-not $h) { continue }
@@ -186,6 +205,21 @@ if ($Release) {
     }
 
     $entry = @("## $(Get-Date -Format 'yyyy.MM.dd HH:mm') $newVersion $entryTitle", '', '**類型**: 發佈', '')
+    $coreBits = @()
+    if ($srsImage) {
+        if ($srsVersion) {
+            $coreBits += ('SRS `' + $srsImage + '`（' + $srsVersion + '）')
+        } else {
+            $coreBits += ('SRS `' + $srsImage + '`')
+        }
+    }
+    if ($valkeyImage) {
+        $coreBits += ('Valkey `' + $valkeyImage + '`')
+    }
+    if ($coreBits.Count -gt 0) {
+        $entry += "**核心**: $($coreBits -join ' · ')"
+        $entry += ''
+    }
     if ($highlightItems.Count -gt 0) {
         $entry += '### 重點', ''
         $entry += @($highlightItems | ForEach-Object { "- $_" })

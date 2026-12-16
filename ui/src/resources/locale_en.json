@@ -1410,7 +1410,9 @@
       "releaseEmpty": "No release notes yet",
       "releaseCurrent": "Current",
       "releaseAllChanges": "All changes ({{count}})",
-      "releaseFullHistory": "View full change history"
+      "releaseFullHistory": "View full change history",
+      "releaseSrsCore": "SRS core",
+      "releaseValkey": "Valkey"
     }
   },
   "meta": {

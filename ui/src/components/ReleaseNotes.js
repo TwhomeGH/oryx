@@ -37,6 +37,22 @@ export default function ReleaseNotes() {
               <span className="text-muted small">{r.date}</span>
             </div>
             {r.title && <div className="mt-2">{r.title}</div>}
+            {r.core && (r.core.srs || r.core.valkey) && (
+              <div className="small text-muted mt-2 d-flex flex-wrap gap-3">
+                {r.core.srs && (
+                  <span>
+                    <strong>{t('console.releaseSrsCore')}</strong>{' '}
+                    <code>{r.core.srs.image}</code>{r.core.srs.version ? ` (${r.core.srs.version})` : ''}
+                  </span>
+                )}
+                {r.core.valkey && (
+                  <span>
+                    <strong>{t('console.releaseValkey')}</strong>{' '}
+                    <code>{r.core.valkey.image}</code>{r.core.valkey.version ? ` (${r.core.valkey.version})` : ''}
+                  </span>
+                )}
+              </div>
+            )}
             {highlights.length > 0 && (
               <ul className="mt-2 mb-2">
                 {highlights.map((item, idx) => <li key={idx}>{item}</li>)}

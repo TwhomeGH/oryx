@@ -1410,7 +1410,9 @@
       "releaseEmpty": "尚無版本記錄",
       "releaseCurrent": "當前版本",
       "releaseAllChanges": "完整變更（{{count}} 筆）",
-      "releaseFullHistory": "檢視完整變更歷史"
+      "releaseFullHistory": "檢視完整變更歷史",
+      "releaseSrsCore": "SRS 核心",
+      "releaseValkey": "Valkey"
     }
   },
   "meta": {

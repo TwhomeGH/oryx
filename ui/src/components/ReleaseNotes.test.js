@@ -21,6 +21,8 @@ describe('ReleaseNotes', () => {
       expect(d.open).toBe(false);
     }
     expect(container.querySelector('a[href="https://twhomegh.github.io/oryx/changelog/"]')).toBeTruthy();
+    expect(container.textContent).toContain('ossrs/srs:7');
+    expect(container.textContent).toContain('valkey/valkey:8.1.10');
     await waitFor(() => expect(screen.getByText('console.releaseCurrent')).toBeTruthy());
   });
 });

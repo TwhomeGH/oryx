@@ -23,6 +23,22 @@ OUTPUT = os.path.join(ROOT, "ui", "src", "resources", "release-notes.json")
 MAX_RELEASES = 8
 
 RELEASE_RE = re.compile(r"^## (\d{4}\.\d{2}\.\d{2})(?: (\d{2}:\d{2}))? (v\d+\.\d+\.\d+) ?(.*)$")
+CORE_RE = re.compile(r"^\*\*核心\*\*:\s*(.*)$")
+
+
+def parse_core(line):
+    srs = re.search(r"SRS `([^`]+)`(?:（([^）]+)）)?", line)
+    valkey = re.search(r"Valkey `([^`]+)`(?:（([^）]+)）)?", line)
+    core = {}
+    if srs:
+        core["srs"] = {"image": srs.group(1)}
+        if srs.group(2):
+            core["srs"]["version"] = srs.group(2)
+    if valkey:
+        core["valkey"] = {"image": valkey.group(1)}
+        if valkey.group(2):
+            core["valkey"]["version"] = valkey.group(2)
+    return core or None
 
 
 def parse_releases(text):
@@ -46,6 +62,7 @@ def parse_releases(text):
                 "version": m.group(3),
                 "date": date,
                 "title": m.group(4).strip(),
+                "core": None,
                 "highlights": [],
                 "changes": [],
             }
@@ -66,6 +83,8 @@ def parse_releases(text):
                 section = ""
             continue
         if line.startswith("## ") or line.startswith("**"):
+            if CORE_RE.match(line):
+                current["core"] = parse_core(line)
             section = ""
             continue
         stripped = line.lstrip()

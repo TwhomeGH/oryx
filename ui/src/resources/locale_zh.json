@@ -1410,7 +1410,9 @@
       "releaseEmpty": "尚无版本记录",
       "releaseCurrent": "当前版本",
       "releaseAllChanges": "完整变更（{{count}} 笔）",
-      "releaseFullHistory": "查看完整变更历史"
+      "releaseFullHistory": "查看完整变更历史",
+      "releaseSrsCore": "SRS 核心",
+      "releaseValkey": "Valkey"
     }
   },
   "meta": {

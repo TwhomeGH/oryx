@@ -1175,7 +1175,9 @@
       "releaseEmpty": "バージョン履歴はありません",
       "releaseCurrent": "現在のバージョン",
       "releaseAllChanges": "すべての変更（{{count}} 件）",
-      "releaseFullHistory": "完全な変更履歴を開く"
+      "releaseFullHistory": "完全な変更履歴を開く",
+      "releaseSrsCore": "SRS コア",
+      "releaseValkey": "Valkey"
     },
     "openapi": {
       "title": "プラットフォーム API キー（OpenAPI）",

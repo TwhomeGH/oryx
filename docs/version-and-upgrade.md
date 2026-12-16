@@ -179,6 +179,10 @@ powershell -File scripts\bump-version.ps1 -SrsCore 7
 更新 `ui/src/resources/release-notes.json`（主控台「版本紀錄」頁的資料來源），一同納入 Release commit；
 CI 的 `gen-release-notes.py --check` 會防止文件與頁面資料不同步。
 
+發版時也會從 Dockerfile 讀取 `ARG SRS_IMAGE`／`ARG VALKEY_IMAGE`，在 changelog 寫入 `**核心**` 行（例如
+`SRS ossrs/srs:7（7.0.218） · Valkey valkey/valkey:8.1.10`）；若本機有 SRS 映像，會以 `srs -v` 探測實際 SRS
+版本，主控台「版本紀錄」與 release-notes.json 都會包含這項資訊。
+
 版本只能往前：`-New` 必須大於目前 `platform/version.go` 的版本，也必須大於目前 `main` 歷史上最高的 `vX.Y.Z` tag；
 小於或等於（例如 `v5.22.15`、`v5.22.16`）會直接拒絕。比較時只納入可由 `HEAD` 追溯到的 tag，
 避免把倉庫裡不屬於此分支歷史的上游 `v7.x` 標籤混進來。
