@@ -26,3 +26,14 @@ func TestParseFFmpegVersionOutput(t *testing.T) {
 		t.Fatalf("libraries = %#v", libs)
 	}
 }
+
+func TestClassifyFFmpegVersion(t *testing.T) {
+	kind, commit, extra := classifyFFmpegVersion("N-129241-g05c674c913-20261123", "--prefix=/x --extra-version=20261123")
+	if kind != "nightly" || commit != "05c674c913" || extra != "20261123" {
+		t.Fatalf("nightly classification = %q %q %q", kind, commit, extra)
+	}
+	kind, commit, extra = classifyFFmpegVersion("7.1", "--prefix=/x")
+	if kind != "release" || commit != "" || extra != "" {
+		t.Fatalf("release classification = %q %q %q", kind, commit, extra)
+	}
+}

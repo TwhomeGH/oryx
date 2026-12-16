@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +43,9 @@ type FFmpegCapabilities struct {
 	Probing       bool                      `json:"probing"`
 	Version       string                    `json:"version,omitempty"`
 	VersionNumber string                    `json:"versionNumber,omitempty"`
+	VersionKind   string                    `json:"versionKind,omitempty"`
+	GitCommit     string                    `json:"gitCommit,omitempty"`
+	ExtraVersion  string                    `json:"extraVersion,omitempty"`
 	Build         string                    `json:"build,omitempty"`
 	Configuration string                    `json:"configuration,omitempty"`
 	Libraries     []string                  `json:"libraries,omitempty"`
@@ -51,6 +55,28 @@ type FFmpegCapabilities struct {
 
 // parseFFmpegVersionOutput extracts the version token, build line, configuration and library
 // versions from `ffmpeg -version` output. The raw first line is kept as Version for compatibility.
+// classifyFFmpegVersion explains an ffmpeg version token. FFmpeg's version.sh produces
+// "N-<commits>-g<hash>" for git snapshots (the N tag) and appends --extra-version; a release
+// build instead carries a plain version like "8.0".
+func classifyFFmpegVersion(versionNumber, configuration string) (kind, gitCommit, extraVersion string) {
+	if strings.HasPrefix(versionNumber, "N-") || strings.HasPrefix(versionNumber, "git-") {
+		kind = "nightly"
+	} else {
+		kind = "release"
+	}
+	if m := regexp.MustCompile(`-g([0-9a-f]{7,40})`).FindStringSubmatch(versionNumber); len(m) == 2 {
+		gitCommit = m[1]
+	}
+	if m := regexp.MustCompile(`--extra-version=(\S+)`).FindStringSubmatch(configuration); len(m) == 2 {
+		extraVersion = m[1]
+	} else if gitCommit != "" {
+		if m := regexp.MustCompile(`-g[0-9a-f]+-(.+)$`).FindStringSubmatch(versionNumber); len(m) == 2 {
+			extraVersion = m[1]
+		}
+	}
+	return
+}
+
 func parseFFmpegVersionOutput(output string) (version, versionNumber, build, configuration string, libraries []string) {
 	for i, raw := range strings.Split(output, "\n") {
 		line := strings.TrimSpace(raw)
@@ -167,6 +193,7 @@ func refreshFFmpegCapabilities(ctx context.Context) *FFmpegCapabilities {
 
 	if vout, verr := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-version").CombinedOutput(); verr == nil {
 		caps.Version, caps.VersionNumber, caps.Build, caps.Configuration, caps.Libraries = parseFFmpegVersionOutput(string(vout))
+		caps.VersionKind, caps.GitCommit, caps.ExtraVersion = classifyFFmpegVersion(caps.VersionNumber, caps.Configuration)
 	}
 
 	interested := map[string]bool{

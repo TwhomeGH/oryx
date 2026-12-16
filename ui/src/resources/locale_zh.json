@@ -362,7 +362,10 @@
       "ffBuild": "构建",
       "ffVersionDetails": "完整版本信息",
       "ffConfiguration": "编译配置",
-      "ffEncodersSummary": "{{ok}}/{{total}} 个编码器可用"
+      "ffEncodersSummary": "{{ok}}/{{total}} 个编码器可用",
+      "ffNightly": "开发快照（nightly）",
+      "ffGitCommit": "Git 提交",
+      "ffBuildTag": "构建标记"
     },
     "openapi": {
       "title": "平台 API 密钥（OpenAPI）",

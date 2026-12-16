@@ -550,7 +550,10 @@
       "ffBuild": "ビルド",
       "ffVersionDetails": "バージョン詳細",
       "ffConfiguration": "ビルド設定",
-      "ffEncodersSummary": "{{ok}}/{{total}} 個のエンコーダーが利用可能"
+      "ffEncodersSummary": "{{ok}}/{{total}} 個のエンコーダーが利用可能",
+      "ffNightly": "開発スナップショット（nightly）",
+      "ffGitCommit": "Git コミット",
+      "ffBuildTag": "ビルドタグ"
     },
     "dubb": {
       "title": "動画翻訳",

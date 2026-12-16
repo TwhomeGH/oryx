@@ -144,6 +144,8 @@ const refreshFfCaps = React.useCallback((force) => {
     return m ? m[1] : (ffCaps?.version || '-');
   })();
   const ffLibraries = Array.isArray(ffCaps?.libraries) ? ffCaps.libraries : [];
+  const ffIsNightly = ffCaps?.versionKind === 'nightly';
+  const ffVersionDisplay = ffIsNightly ? t('coms.ffNightly') : ffVersionNumber;
 
   return (
     <>
@@ -210,7 +212,9 @@ const refreshFfCaps = React.useCallback((force) => {
               <Card.Header>{t('coms.ffTitle')}</Card.Header>
               <Card.Body className="d-flex flex-column">
                 <Card.Text as="div" className="mb-2">
-                  <div><strong>{t('coms.ffVersion')}:</strong> <span title={ffCaps?.version || ''}>{ffVersionNumber}</span></div>
+                  <div><strong>{t('coms.ffVersion')}:</strong> <span title={ffCaps?.version || ''}>{ffVersionDisplay}</span></div>
+                  {ffIsNightly && ffCaps?.gitCommit && <div className="small text-muted">{t('coms.ffGitCommit')}: <code>{ffCaps.gitCommit}</code></div>}
+                  {ffCaps?.extraVersion && <div className="small text-muted">{t('coms.ffBuildTag')}: {ffCaps.extraVersion}</div>}
                   {ffCaps?.build && <div className="small text-muted" style={{wordBreak: 'break-all'}}>{t('coms.ffBuild')}: {ffCaps.build}</div>}
                   {ffCaps?.probing && <div style={{fontSize: '0.8em', marginTop: '4px'}}>{t('coms.ffProbing')}</div>}
                   {ffCaps?.encoders && (

@@ -1028,7 +1028,10 @@
       "ffBuild": "Build",
       "ffVersionDetails": "Full version info",
       "ffConfiguration": "Configuration",
-      "ffEncodersSummary": "{{ok}}/{{total}} encoders usable"
+      "ffEncodersSummary": "{{ok}}/{{total}} encoders usable",
+      "ffNightly": "Development snapshot (nightly)",
+      "ffGitCommit": "Git commit",
+      "ffBuildTag": "Build tag"
     },
     "openapi": {
       "title": "Platform API Secret (OpenAPI)",
