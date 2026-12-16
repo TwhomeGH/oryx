@@ -7,6 +7,7 @@
       * 建置時把 git 修訂與版本寫進映像標籤（oryx.revision/oryx.version）。
       * 回報正在執行的容器用的 image ID / revision / version，並和最新的 oryx:local 比對是否落後。
       * -Deploy 直接 docker compose up -d --force-recreate 以新映像重建（資料在 /data volume，不動）。
+      * 建置前檢查生成的 API 參考／OpenAPI／版本紀錄；過期時自動重新產生（-Check 只警告）。
 
     設定（首次指定即記住）：帶 -ComposeDir 會把 compose 目錄（與 container/image）寫入
     scripts/tools/local-deploy.ini（已 gitignore），之後 -Deploy 不必再指定。
@@ -131,22 +132,6 @@ if (-not $DryRun -and ($Save -or $PSBoundParameters.ContainsKey('ComposeDir') -o
     if ($Save) { exit 0 }
 }
 
-# --- Read the source version + revision so the image carries them as labels ---
-$version = 'unknown'
-if (Test-Path (Join-Path $repoRoot 'platform\version.go')) {
-    $m = (Get-Content (Join-Path $repoRoot 'platform\version.go') -Raw) -match 'const version = "([^"]+)"'
-    if ($m) { $version = $Matches[1] }
-}
-$revision = (git -C $repoRoot rev-parse HEAD 2>$null); if (-not $revision) { $revision = 'unknown' }
-$revision = $revision.Trim()
-# The asset URLs use this as ?v=<revision>. An uncommitted tree keeps the same commit, so a cached
-# player.css/api-docs.js would hide local edits; a per-build suffix makes every dirty build unique.
-$dirty = (git -C $repoRoot status --porcelain 2>$null)
-if ($dirty) {
-    $revision = "$revision-dirty-$(Get-Date -Format 'yyMMddHHmmss')"
-}
-Write-Host "source: version=$version revision=$($revision.Substring(0, [Math]::Min(12, $revision.Length)))"
-
 # --- Refuse to deploy while a stream is live ---
 # Recreating the container restarts SRS: every publisher and viewer is disconnected, and the heavy
 # build competes with ingest for CPU. Measured 2026-12-12: several redeploys during a live stream,
@@ -169,6 +154,74 @@ if (-not $Check -and -not $AllowWhileLive) {
         exit 1
     }
 }
+
+# --- Generated docs: check before build; regenerate in the working tree when stale ---
+# Local images and the API browser bundle generated files too, so deploying a tree whose generated
+# docs are stale would ship stale content. CI generates in its own runner; locally we regenerate
+# only after the live-stream gate allowed the build, so a refused deploy never dirties the tree.
+Step "檢查生成文件（API 參考／OpenAPI／版本記錄）"
+$pythonCmd = $null
+$pythonArgs = @()
+if (Get-Command python -ErrorAction SilentlyContinue) {
+    $pythonCmd = 'python'
+} elseif (Get-Command py -ErrorAction SilentlyContinue) {
+    $pythonCmd = 'py'
+    $pythonArgs = @('-3')
+}
+$docScripts = @(
+    @{ Name = 'API 參考 (docs/api-reference.md)'; Script = 'scripts/tools/gen-api-reference.py' },
+    @{ Name = 'OpenAPI (openapi.json)'; Script = 'scripts/tools/gen-openapi.py' },
+    @{ Name = '版本記錄 (release-notes.json)'; Script = 'scripts/tools/gen-release-notes.py' }
+)
+if (-not $pythonCmd) {
+    Write-Host '[注意] 找不到 python，略過生成文件檢查' -ForegroundColor Yellow
+} else {
+    $staleDocs = @()
+    foreach ($d in $docScripts) {
+        $sp = Join-Path $repoRoot $d.Script
+        if (-not (Test-Path $sp)) { continue }
+        $null = & $pythonCmd @pythonArgs $sp --check 2>&1
+        if ($LASTEXITCODE -ne 0) { $staleDocs += $d }
+    }
+    if ($staleDocs.Count -eq 0) {
+        Write-Host '  生成文件沒有過期。' -ForegroundColor Green
+    } else {
+        $names = ($staleDocs | ForEach-Object { $_.Name }) -join ', '
+        if ($Check) {
+            Write-Host "[注意] 以下生成文件已過期：$names" -ForegroundColor Yellow
+            Write-Host '  以非 -Check 執行 local-deploy 會自動重新產生；記得提交產生的變更。' -ForegroundColor Yellow
+        } elseif ($DryRun) {
+            Write-Host "[DryRun] 以下生成文件已過期，正式部署時會自動重新產生：$names" -ForegroundColor Yellow
+        } else {
+            Write-Host "[注意] 以下生成文件已過期，先自動重新產生：$names" -ForegroundColor Yellow
+            foreach ($d in $staleDocs) {
+                $sp = Join-Path $repoRoot $d.Script
+                $genOut = & $pythonCmd @pythonArgs $sp 2>&1
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Host "  已重新產生 $($d.Name)；記得將這些變更一起提交。" -ForegroundColor Yellow
+                } else {
+                    Write-Host "  [失敗] 重新產生 $($d.Name) 失敗：$($genOut -join ' ')" -ForegroundColor Red
+                }
+            }
+        }
+    }
+}
+
+# --- Read the source version + revision so the image carries them as labels ---
+$version = 'unknown'
+if (Test-Path (Join-Path $repoRoot 'platform\version.go')) {
+    $m = (Get-Content (Join-Path $repoRoot 'platform\version.go') -Raw) -match 'const version = "([^"]+)"'
+    if ($m) { $version = $Matches[1] }
+}
+$revision = (git -C $repoRoot rev-parse HEAD 2>$null); if (-not $revision) { $revision = 'unknown' }
+$revision = $revision.Trim()
+# The asset URLs use this as ?v=<revision>. An uncommitted tree keeps the same commit, so a cached
+# player.css/api-docs.js would hide local edits; a per-build suffix makes every dirty build unique.
+$dirty = (git -C $repoRoot status --porcelain 2>$null)
+if ($dirty) {
+    $revision = "$revision-dirty-$(Get-Date -Format 'yyMMddHHmmss')"
+}
+Write-Host "source: version=$version revision=$($revision.Substring(0, [Math]::Min(12, $revision.Length)))"
 
 # --- Build the local image with build labels ---
 if (-not $Check) {
