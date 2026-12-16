@@ -352,6 +352,7 @@ func handleHTTPService(ctx context.Context, handler *http.ServeMux) error {
 	handleMgmtVersions(ctx, handler)
 	handleSrsCapabilities(ctx, handler)
 	handleCoreCapabilities(ctx, handler)
+	handleCoreSelftest(ctx, handler)
 	handleFFmpegVersions(ctx, handler)
 	handleMgmtInit(ctx, handler)
 	handleMgmtCheck(ctx, handler)

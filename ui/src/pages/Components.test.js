@@ -54,10 +54,50 @@ describe("Components core capability matrix", () => {
     expect(screen.getByText("coms.capWebrtcImpact")).toBeTruthy();
     expect(screen.getAllByText("coms.capUnsupported").length).toBeGreaterThan(0);
     expect(container.textContent).toContain("rtc_server missing");
+    // Required capabilities must be visually distinct from optional ones (red, not grey).
+    const requiredBadges = Array.from(container.querySelectorAll('.badge.bg-danger'))
+      .filter(el => el.textContent === 'coms.capRequired');
+    expect(requiredBadges.length).toBeGreaterThan(0);
     expect(axios.post).toHaveBeenCalledWith(
       "/terraform/v1/mgmt/core/capabilities",
       {},
       expect.objectContaining({headers: expect.anything()})
     );
+  });
+
+  it("renders a failed runtime selftest with translated step labels and details", async () => {
+    axios.post.mockImplementation((url) => {
+      if (url.endsWith("/mgmt/core/capabilities")) {
+        return Promise.resolve({data: {code: 0, data: {core: "srs", version: "7.0.218", verdict: "compatible", capabilities: []}}});
+      }
+      if (url.endsWith("/mgmt/ffmpeg/capabilities")) {
+        return Promise.resolve({data: {code: 0, data: {version: "7.1", encoders: [], devices: []}}});
+      }
+      if (url.endsWith("/mgmt/core/selftest")) {
+        return Promise.resolve({data: {code: 0, data: {
+          running: false, verdict: "failed", passed: 1, failed: 1, skipped: 1,
+          finishedAt: "2026-12-16T06:10:00Z",
+          steps: [
+            {id: "identity.versions", ok: true, detail: "version=7.0.218", durationMs: 5},
+            {id: "play.http_flv", ok: false, detail: "status 502", durationMs: 12},
+            {id: "hls.segments", ok: true, skipped: true, detail: "HLS disabled, skipped"},
+          ],
+        }}});
+      }
+      return Promise.resolve({data: {code: 0, data: {version: "5.22.17"}}});
+    });
+
+    const {container} = render(
+      <SrsEnvContext.Provider value={[{}]}>
+        <Components />
+      </SrsEnvContext.Provider>
+    );
+
+    expect(await screen.findByText("coms.selftestVerdictFailed")).toBeTruthy();
+    expect(screen.getByText("coms.stVersions")).toBeTruthy();
+    expect(screen.getByText("coms.stHttpFlv")).toBeTruthy();
+    expect(container.textContent).toContain("status 502");
+    expect(container.textContent).toContain("HLS disabled, skipped");
+    expect(container.textContent).toContain("coms.selftestSummary");
   });
 });
