@@ -6,6 +6,13 @@
 
 **類型**: 發佈
 
+### 重點
+
+- 主控台與推流診斷新增伺服器端診斷工作階段（long／fresh 雙 reader）與判讀卡片
+- 發版工具：VS Code tasks、版本防呆、自訂 SRS 核心切換與部署日誌
+- 修正 GHCR cleanup 誤刪 release 映像，補齊 CodeQL 告警修正
+- 診斷判讀顯示與多項 UI 修正
+
 ### 修改 - v5.22.17
 
 - CodeQL：修正 path-injection、整數轉換與各項 warning/note（allowlist 提供 player HTML、音訊探測範圍檢查、檔案關閉錯誤、重複鍵、未用變數）

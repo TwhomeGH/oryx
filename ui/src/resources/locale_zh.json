@@ -1404,7 +1404,13 @@
       "diagVerdict_cache-catchup": "快取追赶（来源正常）",
       "diagVerdict_source-low": "来源内容偏低",
       "diagVerdict_normal": "正常",
-      "diagVerdict_incomplete": "资料不足"
+      "diagVerdict_incomplete": "资料不足",
+      "releases": "版本记录",
+      "releasePageHint": "以下是最近几个版本的更新内容；完整历史可打开 changelog。",
+      "releaseEmpty": "尚无版本记录",
+      "releaseCurrent": "当前版本",
+      "releaseAllChanges": "完整变更（{{count}} 笔）",
+      "releaseFullHistory": "查看完整变更历史"
     }
   },
   "meta": {

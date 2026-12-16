@@ -14,6 +14,7 @@
       powershell -ExecutionPolicy Bypass -File scripts\bump-version.ps1 -Minor -DryRun   # 預覽
       powershell -ExecutionPolicy Bypass -File scripts\bump-version.ps1 -Minor           # 只改檔，之後自行 commit/tag
       powershell -ExecutionPolicy Bypass -File scripts\bump-version.ps1 -Release         # 一鍵發佈：patch+1 -> commit -> tag -> push
+      powershell -ExecutionPolicy Bypass -File scripts\bump-version.ps1 -Release -Notes "一句話" -Highlights "重點一","重點二"
       powershell -ExecutionPolicy Bypass -File scripts\bump-version.ps1 -Release -Minor  # 一鍵發佈（minor）
       powershell -ExecutionPolicy Bypass -File scripts\bump-version.ps1 -New v6.0.0 -SrsCore 7 -Release
       powershell -ExecutionPolicy Bypass -File scripts\bump-version.ps1 -SrsCore 7       # 只升 SRS 核心
@@ -24,6 +25,7 @@ param(
     [switch]$Minor,
     [string]$SrsCore,
     [string]$Notes,
+    [string[]]$Highlights,
     [switch]$Release,
     [switch]$DryRun
 )
@@ -174,7 +176,21 @@ if ($Release) {
         $entryTitle = if ($count -gt 1) { "本批 $count 筆提交" } else { "發佈 $newVersion" }
     }
 
+    $highlightItems = @()
+    foreach ($h in @($Highlights)) {
+        if (-not $h) { continue }
+        foreach ($part in ($h -split "`r?`n|;")) {
+            $item = $part.Trim().TrimStart('-', '*').Trim()
+            if ($item) { $highlightItems += $item }
+        }
+    }
+
     $entry = @("## $(Get-Date -Format 'yyyy.MM.dd HH:mm') $newVersion $entryTitle", '', '**類型**: 發佈', '')
+    if ($highlightItems.Count -gt 0) {
+        $entry += '### 重點', ''
+        $entry += @($highlightItems | ForEach-Object { "- $_" })
+        $entry += ''
+    }
     if ($subjects.Count -gt 0) { $entry += "### 修改 - $newVersion", ''; $entry += $subjects; $entry += '' }
     $entry += '---'
 
@@ -191,8 +207,20 @@ if ($Release) {
     [IO.File]::WriteAllText($changelogFile, (($out -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding $false))
     Write-Host "已新增變更歷史：$entryTitle（含 $($subjects.Count) 筆提交）" -ForegroundColor Cyan
 
+    # Keep the console 版本紀錄 JSON in sync with the changelog; stage it in the same release commit.
+    $releaseNotesFile = Join-Path $repoRoot 'ui/src/resources/release-notes.json'
+    $genNotes = Join-Path $repoRoot 'scripts/tools/gen-release-notes.py'
+    if (Test-Path $genNotes) {
+        $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+        if (-not $pyCmd) { $pyCmd = Get-Command py -ErrorAction SilentlyContinue }
+        if (-not $pyCmd) { Write-Host '[失敗] 找不到 python，無法產生 release-notes.json' -ForegroundColor Red; exit 1 }
+        & $pyCmd.Source $genNotes
+        if ($LASTEXITCODE -ne 0) { Write-Host '[失敗] gen-release-notes.py 失敗，中止發佈' -ForegroundColor Red; exit 1 }
+    }
+
     $addFiles = @($relFiles)
     if (Test-Path $changelogFile) { $addFiles += $changelogFile }
+    if (Test-Path $releaseNotesFile) { $addFiles += $releaseNotesFile }
     git -C $repoRoot add -- $addFiles
     git -C $repoRoot commit -m "Release $newVersion"
     git -C $repoRoot tag $newVersion

@@ -1404,7 +1404,13 @@
       "diagVerdict_cache-catchup": "快取追趕（來源正常）",
       "diagVerdict_source-low": "來源內容偏低",
       "diagVerdict_normal": "正常",
-      "diagVerdict_incomplete": "資料不足"
+      "diagVerdict_incomplete": "資料不足",
+      "releases": "版本記錄",
+      "releasePageHint": "以下是最近幾個版本的更新內容；完整歷史可開啟 changelog。",
+      "releaseEmpty": "尚無版本記錄",
+      "releaseCurrent": "當前版本",
+      "releaseAllChanges": "完整變更（{{count}} 筆）",
+      "releaseFullHistory": "檢視完整變更歷史"
     }
   },
   "meta": {

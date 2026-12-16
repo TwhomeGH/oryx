@@ -19,6 +19,7 @@ import {SrsErrorBoundary} from "../components/SrsErrorBoundary";
 import ForwardProgress from "../components/ForwardProgress";
 import ForwardHistory from "../components/ForwardHistory";
 import DiagSessions from "../components/DiagSessions";
+import ReleaseNotes from "../components/ReleaseNotes";
 import ForwardSessions from "../components/ForwardSessions";
 import ForwardTiming from "../components/ForwardTiming";
 import ForwardAlerts from "../components/ForwardAlerts";
@@ -74,6 +75,9 @@ function SrsConsoleImpl() {
           </Tab>
           <Tab eventKey="overview" title={t('console.overview')}>
             <SrsOverview {...{handleError}} />
+          </Tab>
+          <Tab eventKey="releases" title={t('console.releases')}>
+            <ReleaseNotes />
           </Tab>
           <Tab eventKey="vhosts" title={t('console.vhosts')}>
             <SrsVhosts {...{handleError}} />

@@ -156,6 +156,8 @@ powershell -File scripts\bump-version.ps1 -Release
 
 # 發佈並附一筆變更歷史（changelogkit，寫入 docs/change-history.md）
 powershell -File scripts\bump-version.ps1 -Release -Notes "本次重點一句話"
+# 同時為主控台「版本紀錄」補上本版重點（多條可用逗號、分號或換行分隔）
+powershell -File scripts\bump-version.ps1 -Release -Notes "本次重點一句話" -Highlights "重點一","重點二"
 powershell -File scripts\bump-version.ps1 -Release -Minor        # minor+1
 powershell -File scripts\bump-version.ps1 -Release -New v6.0.0   # 指定版號
 powershell -File scripts\bump-version.ps1 -Release -DryRun       # 先預覽不執行
@@ -172,6 +174,10 @@ powershell -File scripts\bump-version.ps1 -SrsCore 7
 
 `-Release` 的前置檢查（任一不通過即中止）：必須在 `main`、工作區乾淨、目標 tag 不存在。它會依序
 `改版號 → git commit -m "Release vX.Y.Z" → git tag vX.Y.Z → git push origin main → git push origin vX.Y.Z`。
+
+`-Highlights` 會寫入 changelog 該版本的 `### 重點` 區段，並自動執行 `scripts/tools/gen-release-notes.py`
+更新 `ui/src/resources/release-notes.json`（主控台「版本紀錄」頁的資料來源），一同納入 Release commit；
+CI 的 `gen-release-notes.py --check` 會防止文件與頁面資料不同步。
 
 版本只能往前：`-New` 必須大於目前 `platform/version.go` 的版本，也必須大於目前 `main` 歷史上最高的 `vX.Y.Z` tag；
 小於或等於（例如 `v5.22.15`、`v5.22.16`）會直接拒絕。比較時只納入可由 `HEAD` 追溯到的 tag，

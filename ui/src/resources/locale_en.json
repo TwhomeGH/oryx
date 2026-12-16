@@ -1404,7 +1404,13 @@
       "diagVerdict_cache-catchup": "Cache catch-up (source OK)",
       "diagVerdict_source-low": "Source content low",
       "diagVerdict_normal": "Normal",
-      "diagVerdict_incomplete": "Not enough data"
+      "diagVerdict_incomplete": "Not enough data",
+      "releases": "Release notes",
+      "releasePageHint": "Recent release highlights from the change history; open the full changelog for everything.",
+      "releaseEmpty": "No release notes yet",
+      "releaseCurrent": "Current",
+      "releaseAllChanges": "All changes ({{count}})",
+      "releaseFullHistory": "View full change history"
     }
   },
   "meta": {

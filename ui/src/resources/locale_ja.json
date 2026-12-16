@@ -1169,7 +1169,13 @@
       "diagVerdict_cache-catchup": "キャッシュ追いかけ（ソース正常）",
       "diagVerdict_source-low": "ソース内容が少ない",
       "diagVerdict_normal": "正常",
-      "diagVerdict_incomplete": "データ不足"
+      "diagVerdict_incomplete": "データ不足",
+      "releases": "バージョン履歴",
+      "releasePageHint": "最近のバージョンの更新内容です。完全な履歴は changelog を開いてください。",
+      "releaseEmpty": "バージョン履歴はありません",
+      "releaseCurrent": "現在のバージョン",
+      "releaseAllChanges": "すべての変更（{{count}} 件）",
+      "releaseFullHistory": "完全な変更履歴を開く"
     },
     "openapi": {
       "title": "プラットフォーム API キー（OpenAPI）",
