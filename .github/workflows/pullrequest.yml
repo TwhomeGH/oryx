@@ -24,7 +24,7 @@ jobs:
       ##################################################################################################################
       # Git checkout
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       # The github.ref is, for example, refs/tags/v5.0.145 or refs/tags/v5.0-r8
       # Generate variables like:
       #   SRS_TAG=v1.0.52
@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       # Static check only: every scripts/tools/*.ps1 must have comment-based help and a
       # .PARAMETER entry for each parameter. Does not run the tools themselves.
       - name: Check PowerShell comment-based help
@@ -67,11 +67,11 @@ jobs:
       - envs
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Setup the npm node
         uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24.x'
           cache: 'npm'
           cache-dependency-path: |
             ui/package-lock.json
@@ -85,14 +85,14 @@ jobs:
           # here and cache the Go build cache explicitly below instead.
           cache: false
       - name: Cache Go build
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/.cache/go-build
           key: ${{ runner.os }}-go-build-${{ hashFiles('platform/go.sum', 'test/go.sum', 'releases/go.sum', 'platform/vendor/modules.txt', 'test/vendor/modules.txt') }}
           restore-keys: |
             ${{ runner.os }}-go-build-
       - name: Cache ffmpeg
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/ffmpeg-bin
           key: ffmpeg-btbn-linux64-gpl-v1
@@ -125,7 +125,7 @@ jobs:
       - envs
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Generate docs in the runner (do not modify the repository)
         shell: bash
         run: |
@@ -157,7 +157,7 @@ jobs:
           docker run --rm --network none --entrypoint bash \
             --mount "type=bind,source=$PWD/scripts/tools/test-kv-runtime.sh,target=/test.sh,readonly" \
             platform:latest /test.sh
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: platform-cache
           path: platform.tar
@@ -170,9 +170,9 @@ jobs:
       - build-platform-image
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Cache ffmpeg
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/ffmpeg-bin
           key: ffmpeg-btbn-linux64-gpl-v1
@@ -187,7 +187,7 @@ jobs:
           fi
           sudo install -m 755 "$HOME/ffmpeg-bin/ffmpeg" "$HOME/ffmpeg-bin/ffprobe" /usr/local/bin/
           ffmpeg -version
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: platform-cache
       - name: Run test for platform image
@@ -249,9 +249,9 @@ jobs:
       - build-platform-image
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Cache ffmpeg
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/ffmpeg-bin
           key: ffmpeg-btbn-linux64-gpl-v1
@@ -266,7 +266,7 @@ jobs:
           fi
           sudo install -m 755 "$HOME/ffmpeg-bin/ffmpeg" "$HOME/ffmpeg-bin/ffprobe" /usr/local/bin/
           ffmpeg -version
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: platform-cache
       - name: Run test for platform image
@@ -330,9 +330,9 @@ jobs:
       matrix: ${{ fromJson(needs.envs.outputs.testShards) }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Cache ffmpeg
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/ffmpeg-bin
           key: ffmpeg-btbn-linux64-gpl-v1
@@ -347,7 +347,7 @@ jobs:
           fi
           sudo install -m 755 "$HOME/ffmpeg-bin/ffmpeg" "$HOME/ffmpeg-bin/ffprobe" /usr/local/bin/
           ffmpeg -version
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: platform-cache
       - name: Run test for platform image
@@ -397,9 +397,9 @@ jobs:
           echo "SRS_TAG=${{ needs.envs.outputs.SRS_TAG }}" >> $GITHUB_ENV
           echo "SRS_MAJOR=${{ needs.envs.outputs.SRS_MAJOR }}" >> $GITHUB_ENV
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Cache ffmpeg
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/ffmpeg-bin
           key: ffmpeg-btbn-linux64-gpl-v1
@@ -418,7 +418,7 @@ jobs:
         run: |
           sudo systemctl start nginx
           sudo systemctl status nginx
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: platform-cache
       - name: Load platform image
@@ -486,9 +486,9 @@ jobs:
           echo "SRS_TAG=${{ needs.envs.outputs.SRS_TAG }}" >> $GITHUB_ENV
           echo "SRS_MAJOR=${{ needs.envs.outputs.SRS_MAJOR }}" >> $GITHUB_ENV
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Cache ffmpeg
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/ffmpeg-bin
           key: ffmpeg-btbn-linux64-gpl-v1
@@ -507,7 +507,7 @@ jobs:
         run: |
           sudo systemctl start nginx
           sudo systemctl status nginx
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: platform-cache
       - name: Load platform image
@@ -582,7 +582,7 @@ jobs:
   check-api-reference:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Generate docs in the runner (do not modify the repository)
         shell: bash
         run: |

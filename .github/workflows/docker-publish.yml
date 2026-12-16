@@ -44,7 +44,7 @@ jobs:
       packages: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           # For workflow_run the checked-out ref is the default branch, so name the tested commit
           # explicitly; otherwise we would build whatever main points at now.
@@ -199,7 +199,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref }}
       - name: Build release body from change history

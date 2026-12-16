@@ -23,7 +23,7 @@ jobs:
       ##################################################################################################################
       # Git checkout
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       # The github.ref is, for example, refs/tags/v5.0.145 or refs/tags/v5.0-r8
       # Generate variables like:
       #   SRS_TAG=v1.0.52
@@ -53,7 +53,7 @@ jobs:
       - envs
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Generate docs in runner (do not modify the repository)
         shell: bash
         run: |
@@ -84,7 +84,7 @@ jobs:
           docker images
           docker save -o platform.tar platform:latest
       - name: Upload image artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: platform-cache
           path: platform.tar
@@ -95,7 +95,7 @@ jobs:
             --mount "type=bind,source=$PWD/scripts/tools/test-kv-runtime.sh,target=/test.sh,readonly" \
             platform:latest /test.sh
       - name: Cache ffmpeg
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/ffmpeg-bin
           key: ffmpeg-btbn-linux64-gpl-v1
@@ -172,9 +172,9 @@ jobs:
       matrix: ${{ fromJson(needs.envs.outputs.testShards) }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Cache ffmpeg
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/ffmpeg-bin
           key: ffmpeg-btbn-linux64-gpl-v1
@@ -189,7 +189,7 @@ jobs:
           fi
           sudo install -m 755 "$HOME/ffmpeg-bin/ffmpeg" "$HOME/ffmpeg-bin/ffprobe" /usr/local/bin/
           ffmpeg -version
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: platform-cache
       - name: Run test for platform image
