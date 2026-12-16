@@ -1024,7 +1024,11 @@
       "stRtcRtmpToRtc": "WebRTC: rtmp_to_rtc config",
       "stRtcCandidate": "WebRTC: candidate config",
       "stKick": "Kick API (DELETE /api/v1/clients/{id})",
-      "ffFailedSummary": "{{count}} encoder(s) failed (expand for details)"
+      "ffFailedSummary": "{{count}} encoder(s) failed (expand for details)",
+      "ffBuild": "Build",
+      "ffVersionDetails": "Full version info",
+      "ffConfiguration": "Configuration",
+      "ffEncodersSummary": "{{ok}}/{{total}} encoders usable"
     },
     "openapi": {
       "title": "Platform API Secret (OpenAPI)",

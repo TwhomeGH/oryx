@@ -546,7 +546,11 @@
       "stRtcRtmpToRtc": "WebRTC：rtmp_to_rtc 設定",
       "stRtcCandidate": "WebRTC：candidate 設定",
       "stKick": "切断 API（DELETE /api/v1/clients/{id}）",
-      "ffFailedSummary": "{{count}} 個のエンコーダーが失敗（詳細を開く）"
+      "ffFailedSummary": "{{count}} 個のエンコーダーが失敗（詳細を開く）",
+      "ffBuild": "ビルド",
+      "ffVersionDetails": "バージョン詳細",
+      "ffConfiguration": "ビルド設定",
+      "ffEncodersSummary": "{{ok}}/{{total}} 個のエンコーダーが利用可能"
     },
     "dubb": {
       "title": "動画翻訳",

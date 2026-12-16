@@ -358,7 +358,11 @@
       "stRtcRtmpToRtc": "WebRTC：rtmp_to_rtc 设置",
       "stRtcCandidate": "WebRTC：candidate 设置",
       "stKick": "踢除 API（DELETE /api/v1/clients/{id}）",
-      "ffFailedSummary": "{{count}} 个编码器失败（展开看原因）"
+      "ffFailedSummary": "{{count}} 个编码器失败（展开看原因）",
+      "ffBuild": "构建",
+      "ffVersionDetails": "完整版本信息",
+      "ffConfiguration": "编译配置",
+      "ffEncodersSummary": "{{ok}}/{{total}} 个编码器可用"
     },
     "openapi": {
       "title": "平台 API 密钥（OpenAPI）",

@@ -1,8 +1,6 @@
-//
 // Copyright (c) 2022-2024 Winlin
 //
 // SPDX-License-Identifier: MIT
-//
 package main
 
 import (
@@ -40,11 +38,45 @@ type FFmpegDeviceCapability struct {
 }
 
 type FFmpegCapabilities struct {
-	Update   time.Time                   `json:"update"`
-	Probing  bool                        `json:"probing"`
-	Version  string                      `json:"version,omitempty"`
-	Encoders []FFmpegEncoderCapability   `json:"encoders"`
-	Devices  []FFmpegDeviceCapability    `json:"devices,omitempty"`
+	Update        time.Time                 `json:"update"`
+	Probing       bool                      `json:"probing"`
+	Version       string                    `json:"version,omitempty"`
+	VersionNumber string                    `json:"versionNumber,omitempty"`
+	Build         string                    `json:"build,omitempty"`
+	Configuration string                    `json:"configuration,omitempty"`
+	Libraries     []string                  `json:"libraries,omitempty"`
+	Encoders      []FFmpegEncoderCapability `json:"encoders"`
+	Devices       []FFmpegDeviceCapability  `json:"devices,omitempty"`
+}
+
+// parseFFmpegVersionOutput extracts the version token, build line, configuration and library
+// versions from `ffmpeg -version` output. The raw first line is kept as Version for compatibility.
+func parseFFmpegVersionOutput(output string) (version, versionNumber, build, configuration string, libraries []string) {
+	for i, raw := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		if i == 0 || strings.HasPrefix(line, "ffmpeg version ") {
+			if version == "" {
+				version = line
+			}
+			fields := strings.Fields(line)
+			if len(fields) >= 3 && fields[0] == "ffmpeg" && fields[1] == "version" {
+				versionNumber = fields[2]
+			}
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, "built with "):
+			build = strings.TrimSpace(strings.TrimPrefix(line, "built with "))
+		case strings.HasPrefix(line, "configuration:"):
+			configuration = strings.TrimSpace(strings.TrimPrefix(line, "configuration:"))
+		case strings.HasPrefix(line, "lib"):
+			libraries = append(libraries, line)
+		}
+	}
+	return
 }
 
 var (
@@ -134,9 +166,7 @@ func refreshFFmpegCapabilities(ctx context.Context) *FFmpegCapabilities {
 	caps := &FFmpegCapabilities{Update: time.Now(), Probing: true}
 
 	if vout, verr := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-version").CombinedOutput(); verr == nil {
-		if lines := strings.Split(string(vout), "\n"); len(lines) > 0 {
-			caps.Version = strings.TrimSpace(lines[0])
-		}
+		caps.Version, caps.VersionNumber, caps.Build, caps.Configuration, caps.Libraries = parseFFmpegVersionOutput(string(vout))
 	}
 
 	interested := map[string]bool{

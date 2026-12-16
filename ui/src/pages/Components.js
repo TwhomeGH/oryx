@@ -163,7 +163,12 @@ const refreshFfCaps = React.useCallback((force) => {
   const verdict = verdictMeta[caps?.verdict] || null;
   const capabilities = Array.isArray(caps?.capabilities) ? caps.capabilities : [];
   const failedEncoders = (ffCaps?.encoders || []).filter(c => !c.ok);
-  const ffVersionLine = String(ffCaps?.version || '-').split('\n')[0];
+  const okEncoders = (ffCaps?.encoders || []).filter(c => c.ok);
+  const ffVersionNumber = ffCaps?.versionNumber || (() => {
+    const m = String(ffCaps?.version || '').match(/^ffmpeg version\s+(\S+)/);
+    return m ? m[1] : (ffCaps?.version || '-');
+  })();
+  const ffLibraries = Array.isArray(ffCaps?.libraries) ? ffCaps.libraries : [];
 
   return (
     <>
@@ -234,8 +239,12 @@ const refreshFfCaps = React.useCallback((force) => {
               <Card.Header>{t('coms.ffTitle')}</Card.Header>
               <Card.Body className="d-flex flex-column">
                 <Card.Text as="div" className="mb-2">
-                  {t('coms.ffVersion')}: <span style={{wordBreak: 'break-all'}} title={ffCaps?.version || ''}>{ffVersionLine}</span>
+                  <div><strong>{t('coms.ffVersion')}:</strong> <span title={ffCaps?.version || ''}>{ffVersionNumber}</span></div>
+                  {ffCaps?.build && <div className="small text-muted" style={{wordBreak: 'break-all'}}>{t('coms.ffBuild')}: {ffCaps.build}</div>}
                   {ffCaps?.probing && <div style={{fontSize: '0.8em', marginTop: '4px'}}>{t('coms.ffProbing')}</div>}
+                  {ffCaps?.encoders && (
+                    <div className="small text-muted mt-1">{t('coms.ffEncodersSummary', {ok: okEncoders.length, total: (ffCaps.encoders || []).length})}</div>
+                  )}
                   {!!ffCaps?.devices?.length && (
                     <div className="d-flex flex-wrap gap-1 mt-1">
                       {ffCaps.devices.map(d => (
@@ -256,6 +265,16 @@ const refreshFfCaps = React.useCallback((force) => {
                         {failedEncoders.map(c => (
                           <div key={c.name}><strong>{c.name}</strong>: {c.detail}</div>
                         ))}
+                      </div>
+                    </details>
+                  )}
+                  {(ffCaps?.version || ffCaps?.configuration || ffLibraries.length > 0) && (
+                    <details className="small mt-1">
+                      <summary className="text-muted cursor-pointer">{t('coms.ffVersionDetails')}</summary>
+                      <div className="mt-1" style={{maxHeight: '8rem', overflowY: 'auto', wordBreak: 'break-all'}}>
+                        {ffCaps?.version && <div>{ffCaps.version}</div>}
+                        {ffCaps?.configuration && <div className="mt-1 text-muted">{t('coms.ffConfiguration')}: {ffCaps.configuration}</div>}
+                        {ffLibraries.map(lib => <div key={lib} className="text-muted">{lib}</div>)}
                       </div>
                     </details>
                   )}
