@@ -7,7 +7,7 @@ import Container from "react-bootstrap/Container";
 import React from "react";
 import {Token} from "../utils";
 import axios from "axios";
-import {Row, Col, Card, Badge, Button} from "react-bootstrap";
+import {Row, Col, Card, Badge, Button, Table} from "react-bootstrap";
 import moment from "moment";
 import {SrsErrorBoundary} from "../components/SrsErrorBoundary";
 import {useTranslation} from "react-i18next";
@@ -52,7 +52,7 @@ function ComponentsImpl() {
   // Probe the SRS core capabilities once on mount; manual refresh by button,
   // because each probe spawns several srs -t processes.
   const refreshCapabilities = React.useCallback(() => {
-    axios.post('/terraform/v1/mgmt/srs/capabilities', {}, {
+    axios.post('/terraform/v1/mgmt/core/capabilities', {}, {
       headers: Token.loadBearerHeader(),
     }).then(res => {
       setCaps(res.data.data);
@@ -83,6 +83,23 @@ React.useEffect(() => {
   refreshFfCaps(false);
 }, [refreshFfCaps]);
 
+  const capabilityMeta = {
+    rtmp: {label: 'coms.capRtmp', impact: 'coms.capRtmpImpact'},
+    http_api: {label: 'coms.capHttpApi', impact: 'coms.capHttpApiImpact'},
+    hooks: {label: 'coms.capHooks', impact: 'coms.capHooksImpact'},
+    hls: {label: 'coms.capHls', impact: 'coms.capHlsImpact'},
+    webrtc: {label: 'coms.capWebrtc', impact: 'coms.capWebrtcImpact'},
+    srt: {label: 'coms.capSrt', impact: 'coms.capSrtImpact'},
+    forward: {label: 'coms.capForward', impact: 'coms.capForwardImpact'},
+  };
+  const verdictMeta = {
+    compatible: {bg: 'success', key: 'coms.verdictCompatible'},
+    partial: {bg: 'warning', key: 'coms.verdictPartial'},
+    incompatible: {bg: 'danger', key: 'coms.verdictIncompatible'},
+  };
+  const verdict = verdictMeta[caps?.verdict] || null;
+  const capabilities = Array.isArray(caps?.capabilities) ? caps.capabilities : [];
+
   return (
     <>
       <Container fluid className="pt-3">
@@ -99,29 +116,55 @@ React.useEffect(() => {
               </Card.Body>
             </Card>
           </Col>
-          <Col xs={12} md={6} xl={3}>
+          <Col xs={12} xl={6}>
             <Card className="h-100">
-              <Card.Header>{t('coms.srsTitle')}</Card.Header>
+              <Card.Header className="d-flex align-items-center justify-content-between">
+                <span>{t('coms.coreTitle')}</span>
+                {verdict && <Badge bg={verdict.bg}>{t(verdict.key)}</Badge>}
+              </Card.Header>
               <Card.Body className="d-flex flex-column">
                 <Card.Text as="div" className="mb-2">
-                  {t('coms.srsVersion')}: {caps?.version || caps?.versionError || '-'}
-                  <div className="d-flex flex-wrap gap-1 mt-1">
-                    {(caps?.features || []).map(f => (
-                      <Badge key={f.name} bg={f.ok ? 'success' : 'danger'}>{f.name}</Badge>
-                    ))}
-                    {!caps && <>-</>}
-                  </div>
-                  {!!caps?.features?.some(f => !f.ok) && (
-                    <div style={{fontSize: '0.8em', marginTop: '4px', wordBreak: 'break-all'}}>
-                      {caps.features.filter(f => !f.ok).map(f => `${f.name}: ${f.detail}`).join('; ')}
+                  <div><strong>{caps?.coreLabel || 'SRS'}</strong> · {t('coms.srsVersion')}: {caps?.version || caps?.versionError || '-'}</div>
+                  {caps?.image && (
+                    <div className="small text-muted">
+                      {t('coms.coreImage')}: {caps.image}{caps.source ? ` (${caps.source})` : ''}
                     </div>
                   )}
+                  {verdict === 'partial' && <div className="small text-warning mt-1">{t('coms.verdictPartialHint')}</div>}
+                  {caps?.verdict === 'incompatible' && <div className="small text-danger mt-1">{t('coms.verdictIncompatibleHint')}</div>}
+                  {capabilities.length > 0 && (
+                    <Table size="sm" borderless className="small mt-2 mb-1 align-middle">
+                      <tbody>
+                        {capabilities.map(c => {
+                          const meta = capabilityMeta[c.id] || {};
+                          return (
+                            <tr key={c.id}>
+                              <td className="ps-0">
+                                <strong>{meta.label ? t(meta.label) : c.id}</strong>
+                                {meta.impact && <div className="text-muted">{t(meta.impact)}</div>}
+                              </td>
+                              <td className="text-end text-nowrap">
+                                <Badge bg="secondary">{t(c.required ? 'coms.capRequired' : 'coms.capOptional')}</Badge>{' '}
+                                <Badge bg={c.supported ? 'success' : (c.required ? 'danger' : 'warning')}>{t(c.supported ? 'coms.capSupported' : 'coms.capUnsupported')}</Badge>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </Table>
+                  )}
+                  {capabilities.some(c => !c.supported) && (
+                    <div style={{fontSize: '0.8em', wordBreak: 'break-all'}}>
+                      {capabilities.filter(c => !c.supported).map(c => `${c.id}: ${c.detail || '-'}`).join('; ')}
+                    </div>
+                  )}
+                  {caps?.checkedAt && <div className="small text-muted mt-1">{t('coms.coreCheckedAt', {at: caps.checkedAt})}</div>}
                 </Card.Text>
                 <Button className="mt-auto align-self-start" size="sm" variant="outline-primary" onClick={refreshCapabilities}>{t('coms.refresh')}</Button>
               </Card.Body>
             </Card>
           </Col>
-          <Col xs={12} md={6} xl={3}>
+          <Col xs={12} xl={3}>
             <Card className="h-100">
               <Card.Header>{t('coms.ffTitle')}</Card.Header>
               <Card.Body className="d-flex flex-column">

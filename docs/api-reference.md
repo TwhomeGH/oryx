@@ -4,7 +4,7 @@
 >
 > 更新：`python scripts/tools/gen-api-reference.py`；CI 以 `--check` 驗證是否過期。
 
-共 **154** 個 `/terraform/v1` 端點。認證欄位：
+共 **155** 個 `/terraform/v1` 端點。認證欄位：
 
 | 值 | 意義 |
 | --- | --- |
@@ -14,7 +14,7 @@
 
 動作欄位列出該處理函式 `switch action` 的分支值；`單一` 表示該端點沒有 action 分支。
 
-說明取自處理函式的註解；沒有註解時由路徑推導中文標籤（例：`mgmt/gpu/query` → GPU · 查詢），所以不會出現空白列。目前 **134** 個是推導標籤、**20** 個有散文說明。
+說明取自處理函式的註解；沒有註解時由路徑推導中文標籤（例：`mgmt/gpu/query` → GPU · 查詢），所以不會出現空白列。目前 **134** 個是推導標籤、**21** 個有散文說明。
 
 ## ai（21）
 
@@ -155,7 +155,7 @@
 | `/terraform/v1/live/room/remove` | 單一 | body token | 直播 · 直播間 · 移除 | | `handleLiveRoomService`（live-room.go） |
 | `/terraform/v1/live/room/update` | 單一 | body token | 直播 · 直播間 · 更新 | | `handleLiveRoomService`（live-room.go） |
 
-## mgmt（52）
+## mgmt（53）
 
 | 端點 | 動作 | 認證 | 說明 | 文件 | 實作 |
 | --- | --- | --- | --- | --- | --- |
@@ -168,6 +168,7 @@
 | `/terraform/v1/mgmt/cert/query` | 單一 | body token | 憑證 · 查詢 | | `handleMgmtCertQuery`（service.go） |
 | `/terraform/v1/mgmt/check` | 單一 | — | 檢查 | `api-auth-architecture.md` | `handleMgmtCheck`（service.go） |
 | `/terraform/v1/mgmt/contact/query` | 單一 | body token | 聯絡 · 查詢 | | `handleMgmtContactQuery`（service.go） |
+| `/terraform/v1/mgmt/core/capabilities` | 單一 | body token | exposes the active core's identity and capability matrix for the component management page | | `handleCoreCapabilities`（srs-capability.go） |
 | `/terraform/v1/mgmt/diag/session` | get, list, start, stop | body token | diag · session | | `handleMgmtDiagSession`（diag-session.go） |
 | `/terraform/v1/mgmt/diag/token` | 單一 | body token | diag · 權杖 | `api-auth-architecture.md` | `handleMgmtDiagToken`（service.go） |
 | `/terraform/v1/mgmt/diag/token/list` | 單一 | body token | diag · 權杖 · 列表 | `api-auth-architecture.md` | `handleMgmtDiagTokenList`（service.go） |
@@ -196,7 +197,7 @@
 | `/terraform/v1/mgmt/rtc/query` | 單一 | body token | reports the WebRTC configuration and live peers | | `handleMgmtRtcQuery`（rtc-diag.go） |
 | `/terraform/v1/mgmt/secret/query` | 單一 | body token | 金鑰設定 · 查詢 | | `handleMgmtSecretQuery`（service.go） |
 | `/terraform/v1/mgmt/secret/update` | 單一 | body token | Note that this API is not verified by token | `api-auth-architecture.md` | `handleMgmtSecretUpdate`（service.go） |
-| `/terraform/v1/mgmt/srs/capabilities` | 單一 | body token | exposes an API to verify whether the current SRS binary supports the features Oryx depends on | `custom-srs-core.md`, `version-and-upgrade.md` | `handleSrsCapabilities`（srs-capability.go） |
+| `/terraform/v1/mgmt/srs/capabilities` | 單一 | body token | exposes the legacy SRS capability endpoint | `custom-srs-core.md`, `version-and-upgrade.md` | `handleSrsCapabilities`（srs-capability.go） |
 | `/terraform/v1/mgmt/srs/health/query` | 單一 | ? | serves the 診斷 card | | `handleMgmtSrsHealthQuery`（srs-health.go） |
 | `/terraform/v1/mgmt/srs/hls/query` | 單一 | body token | SRS · HLS · 查詢 | | `handleMgmtSrsHlsQuery`（service.go） |
 | `/terraform/v1/mgmt/srs/hls/update` | 單一 | body token | toggles the vhost HLS master switch | | `handleMgmtSrsHlsUpdate`（service.go） |
