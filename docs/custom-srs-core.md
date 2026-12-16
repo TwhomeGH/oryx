@@ -31,7 +31,7 @@ docker build `
 
 ## 切換後怎麼確認
 
-1. **映像身分**：`/terraform/v1/mgmt/versions` 會回傳 `srsVersion`、`srsSource`、`srsImage`；頁尾會顯示 `SRS 7.0.218 (local)`（上游核心不帶 `(local)`）；控制台 → 診斷 → 建構資訊也會列出。
+1. **映像身分**：`/terraform/v1/mgmt/versions` 會回傳 `srsVersion`、`srsSource`、`srsImage`；頁尾會顯示 `SRS 7.0.218 (local)`（上游核心不帶 `(local)`）；元件管理 → 建構資訊也會列出。
    部署日誌（`local-deploy.ps1 -Deploy` 的 console）與 `-Check` 狀態列也會印出 `SRS 核心：<image>（source=<upstream|local>，自訂／Dockerfile 預設）`，部署完成後再確認執行中容器的核心；若與本次建置不同會顯示 `[注意]`。
 2. **能力解析檢查**：`POST /terraform/v1/mgmt/core/capabilities`（需登入 token）回傳核心型別、版本、映像來源、相容性判定（相容／部分相容／不相容）與能力矩陣；在「元件管理」頁的「RTMP 核心能力」卡片看各項必要／選用徽章與缺少時的影響。舊端點 `POST /terraform/v1/mgmt/srs/capabilities` 保留相容。它用 `srs -t -c` 做解析級檢查，不影響運行中的服務。
 3. **實際契約驗證**：在「元件管理」頁按「執行自我檢測」（`POST /terraform/v1/mgmt/core/selftest`，`action=start`／`status`），它會用專用測試流實際檢查核心 API、hooks、HTTP-FLV、HLS 與踢除 API，並自動清理測試流、事件與 HLS 檔案；結果會保留在 Redis 供下次開啟頁面查看。也可在 Git Bash 執行 `scripts/tools/srs-contract.sh`，以同一組檢查打運行中的容器。解析通過不代表執行期一定相容，兩者都要看。

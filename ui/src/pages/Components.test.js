@@ -12,6 +12,11 @@ vi.mock("react-i18next", () => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
+  axios.get.mockResolvedValue({data: {code: 0, data: {
+    version: "5.22.17", revision: "b34ee273abc", buildChannel: "local", buildTime: "2026-12-16T07:00:00Z",
+    startedAt: "2026-12-16T15:00:00+08:00", uptimeSec: 120, goVersion: "go1.21.13", os: "linux", arch: "amd64",
+    timezone: "CST", srsVersion: "7.0.218", srsSource: "upstream", srsImage: "ossrs/srs:7",
+  }}});
 });
 
 afterEach(cleanup);

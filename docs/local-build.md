@@ -172,7 +172,7 @@ source: version=v5.16.0 revision=f24f336e2209
 | `buildChannel` | `ORYX_CHANNEL`（`release` / `local` / `dev`） | 正式發版、本機建置、或未標記建置 |
 | `buildTime` | 建置時寫入 `/etc/oryx-built-at` | 映像實際建置時間（與 revision 同一層，重建必定更新） |
 
-查詢：`curl http://localhost:2022/terraform/v1/mgmt/versions`，或在 控制台 → 診斷 → **建構資訊**；頁尾也會顯示短修訂與非正式版標記（例如 `v5.22.16 · f5e2774 (local)`）。
+查詢：`curl http://localhost:2022/terraform/v1/mgmt/versions`，或在 元件管理 → **建構資訊**；頁尾也會顯示短修訂與非正式版標記（例如 `v5.22.16 · f5e2774 (local)`）。
 
 `revision` 以 `dev-` 開頭代表未帶入 git 修訂（直接 `docker build .`），此時無法從執行中的容器判斷來源，卡面會標示「未標記修訂」。
 

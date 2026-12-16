@@ -8,10 +8,9 @@ import React from "react";
 import {Token} from "../utils";
 import axios from "axios";
 import {Row, Col, Card, Badge, Button, Table} from "react-bootstrap";
-import moment from "moment";
 import {SrsErrorBoundary} from "../components/SrsErrorBoundary";
+import BuildInfo from "../components/BuildInfo";
 import {useTranslation} from "react-i18next";
-import {SrsEnvContext} from "../components/SrsEnvContext";
 
 export default function Components() {
   return (
@@ -22,32 +21,8 @@ export default function Components() {
 }
 
 function ComponentsImpl() {
-  const [status, setStatus] = React.useState();
   const [caps, setCaps] = React.useState();
   const {t} = useTranslation();
-  const env = React.useContext(SrsEnvContext)[0];
-
-  React.useEffect(() => {
-    const refreshMgmtStatus = () => {
-      axios.post('/terraform/v1/mgmt/status', {
-      }, {
-        headers: Token.loadBearerHeader(),
-      }).then(res => {
-        const status = res.data.data;
-
-        // Normally state.
-        setStatus(status);
-
-        console.log(`${moment().format()}: Status: Query ok, status=${JSON.stringify(status)}`);
-      }).catch(e => {
-        console.log('ignore any error during status', e);
-      });
-    };
-
-    refreshMgmtStatus();
-    const timer = setInterval(() => refreshMgmtStatus(), 10 * 1000);
-    return () => clearInterval(timer);
-  }, [setStatus, env]);
 
   // Probe the SRS core capabilities once on mount; manual refresh by button,
   // because each probe spawns several srs -t processes.
@@ -174,19 +149,15 @@ const refreshFfCaps = React.useCallback((force) => {
     <>
       <Container fluid className="pt-3">
         <Row className="g-3 align-items-start">
-          <Col xs={12} md={6} xl={2}>
+          <Col xs={12} md={6} xl={3}>
             <Card>
-              <Card.Header>{t('coms.host')}</Card.Header>
+              <Card.Header>{t('console.diagBuild')}</Card.Header>
               <Card.Body>
-                <Card.Text as="div">
-                  {t('coms.version')}: {status?.version} <br/>
-                  {t('coms.stable')}: {status?.version}<br/>
-                  {t('coms.latest')}: <a href={t('coms.versionLink')} target='_blank' rel='noreferrer'>{status?.version}</a>
-                </Card.Text>
+                <BuildInfo />
               </Card.Body>
             </Card>
           </Col>
-          <Col xs={12} xl={7}>
+          <Col xs={12} xl={6}>
             <Card>
               <Card.Header className="d-flex align-items-center justify-content-between">
                 <span>{t('coms.coreTitle')}</span>
