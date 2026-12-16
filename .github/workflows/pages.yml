@@ -56,6 +56,9 @@ jobs:
 
       # Generated output stays out of git (site/changelog/ is ignored). Export to a temp dir first so
       # a partial run can never replace a working subpage, then copy it into the artifact.
+      - name: Generate API reference in runner (do not modify the repository)
+        run: python3 scripts/tools/gen-api-reference.py
+
       - name: Export change history site
         env:
           # Actions does not put the token in the environment automatically; the workflow health

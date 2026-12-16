@@ -54,6 +54,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+      - name: Generate docs in runner (do not modify the repository)
+        shell: bash
+        run: |
+          python3 scripts/tools/gen-openapi.py
+          python3 scripts/tools/gen-release-notes.py
       # buildx + a registry-backed layer cache: a plain `docker build` on a fresh runner recompiles
       # the Go platform and rebuilds the UI from scratch every time (~minutes), while the inputs
       # (vendor/, ui/package-lock.json, Dockerfile) rarely change between runs.
