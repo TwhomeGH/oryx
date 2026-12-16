@@ -1023,7 +1023,8 @@
       "stHlsSegments": "HLS segments (DVR dependency)",
       "stRtcRtmpToRtc": "WebRTC: rtmp_to_rtc config",
       "stRtcCandidate": "WebRTC: candidate config",
-      "stKick": "Kick API (DELETE /api/v1/clients/{id})"
+      "stKick": "Kick API (DELETE /api/v1/clients/{id})",
+      "ffFailedSummary": "{{count}} encoder(s) failed (expand for details)"
     },
     "openapi": {
       "title": "Platform API Secret (OpenAPI)",

@@ -357,7 +357,8 @@
       "stHlsSegments": "HLS 分段（DVR 相依）",
       "stRtcRtmpToRtc": "WebRTC：rtmp_to_rtc 設定",
       "stRtcCandidate": "WebRTC：candidate 設定",
-      "stKick": "踢除 API（DELETE /api/v1/clients/{id}）"
+      "stKick": "踢除 API（DELETE /api/v1/clients/{id}）",
+      "ffFailedSummary": "{{count}} 個編碼器失敗（展開看原因）"
     },
     "openapi": {
       "title": "平臺 API 金鑰（OpenAPI）",

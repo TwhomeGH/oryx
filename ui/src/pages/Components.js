@@ -162,13 +162,15 @@ const refreshFfCaps = React.useCallback((force) => {
   };
   const verdict = verdictMeta[caps?.verdict] || null;
   const capabilities = Array.isArray(caps?.capabilities) ? caps.capabilities : [];
+  const failedEncoders = (ffCaps?.encoders || []).filter(c => !c.ok);
+  const ffVersionLine = String(ffCaps?.version || '-').split('\n')[0];
 
   return (
     <>
       <Container fluid className="pt-3">
-        <Row className="g-3">
-          <Col xs={12} md={6} xl={3}>
-            <Card className="h-100">
+        <Row className="g-3 align-items-start">
+          <Col xs={12} md={6} xl={2}>
+            <Card>
               <Card.Header>{t('coms.host')}</Card.Header>
               <Card.Body>
                 <Card.Text as="div">
@@ -179,8 +181,8 @@ const refreshFfCaps = React.useCallback((force) => {
               </Card.Body>
             </Card>
           </Col>
-          <Col xs={12} xl={6}>
-            <Card className="h-100">
+          <Col xs={12} xl={7}>
+            <Card>
               <Card.Header className="d-flex align-items-center justify-content-between">
                 <span>{t('coms.coreTitle')}</span>
                 {verdict && <Badge bg={verdict.bg}>{t(verdict.key)}</Badge>}
@@ -196,17 +198,17 @@ const refreshFfCaps = React.useCallback((force) => {
                   {verdict === 'partial' && <div className="small text-warning mt-1">{t('coms.verdictPartialHint')}</div>}
                   {caps?.verdict === 'incompatible' && <div className="small text-danger mt-1">{t('coms.verdictIncompatibleHint')}</div>}
                   {capabilities.length > 0 && (
-                    <Table size="sm" borderless className="small mt-2 mb-1 align-middle">
+                    <Table size="sm" borderless className="small mt-2 mb-1 align-middle" style={{fontSize: '0.85em'}}>
                       <tbody>
                         {capabilities.map(c => {
                           const meta = capabilityMeta[c.id] || {};
                           return (
                             <tr key={c.id}>
-                              <td className="ps-0">
+                              <td className="ps-0" style={{paddingTop: '0.2rem', paddingBottom: '0.2rem'}}>
                                 <strong>{meta.label ? t(meta.label) : c.id}</strong>
-                                {meta.impact && <div className="text-muted">{t(meta.impact)}</div>}
+                                {meta.impact && <span className="text-muted ms-2">{t(meta.impact)}</span>}
                               </td>
-                              <td className="text-end text-nowrap">
+                              <td className="text-end text-nowrap" style={{paddingTop: '0.2rem', paddingBottom: '0.2rem'}}>
                                 <Badge bg={c.required ? 'danger' : 'secondary'}>{t(c.required ? 'coms.capRequired' : 'coms.capOptional')}</Badge>{' '}
                                 <Badge bg={c.supported ? 'success' : (c.required ? 'danger' : 'warning')}>{t(c.supported ? 'coms.capSupported' : 'coms.capUnsupported')}</Badge>
                               </td>
@@ -223,16 +225,16 @@ const refreshFfCaps = React.useCallback((force) => {
                   )}
                   {caps?.checkedAt && <div className="small text-muted mt-1">{t('coms.coreCheckedAt', {at: caps.checkedAt})}</div>}
                 </Card.Text>
-                <Button className="mt-auto align-self-start" size="sm" variant="outline-primary" onClick={refreshCapabilities}>{t('coms.refresh')}</Button>
+                <Button className="mt-2 align-self-start" size="sm" variant="outline-primary" onClick={refreshCapabilities}>{t('coms.refresh')}</Button>
               </Card.Body>
             </Card>
           </Col>
-          <Col xs={12} xl={3}>
-            <Card className="h-100">
+          <Col xs={12} md={6} xl={3}>
+            <Card>
               <Card.Header>{t('coms.ffTitle')}</Card.Header>
               <Card.Body className="d-flex flex-column">
                 <Card.Text as="div" className="mb-2">
-                  {t('coms.ffVersion')}: <span style={{wordBreak: 'break-all'}}>{ffCaps?.version || '-'}</span>
+                  {t('coms.ffVersion')}: <span style={{wordBreak: 'break-all'}} title={ffCaps?.version || ''}>{ffVersionLine}</span>
                   {ffCaps?.probing && <div style={{fontSize: '0.8em', marginTop: '4px'}}>{t('coms.ffProbing')}</div>}
                   {!!ffCaps?.devices?.length && (
                     <div className="d-flex flex-wrap gap-1 mt-1">
@@ -247,13 +249,18 @@ const refreshFfCaps = React.useCallback((force) => {
                     ))}
                     {!ffCaps && <>-</>}
                   </div>
-                  {!!ffCaps?.encoders?.some(c => !c.ok) && (
-                    <div style={{fontSize: '0.8em', marginTop: '4px', wordBreak: 'break-all'}}>
-                      {ffCaps.encoders.filter(c => !c.ok).map(c => `${c.name}: ${c.detail}`).join('; ')}
-                    </div>
+                  {failedEncoders.length > 0 && (
+                    <details className="small mt-1">
+                      <summary className="text-danger cursor-pointer">{t('coms.ffFailedSummary', {count: failedEncoders.length})}</summary>
+                      <div className="mt-1" style={{maxHeight: '8rem', overflowY: 'auto', wordBreak: 'break-all'}}>
+                        {failedEncoders.map(c => (
+                          <div key={c.name}><strong>{c.name}</strong>: {c.detail}</div>
+                        ))}
+                      </div>
+                    </details>
                   )}
                 </Card.Text>
-                <Button className="mt-auto align-self-start" size="sm" variant="outline-primary"
+                <Button className="mt-2 align-self-start" size="sm" variant="outline-primary"
                   onClick={() => refreshFfCaps(true)}>{t('coms.refresh')}</Button>
               </Card.Body>
             </Card>
@@ -281,26 +288,30 @@ const refreshFfCaps = React.useCallback((force) => {
                   </div>
                 )}
                 {Array.isArray(selftest?.steps) && selftest.steps.length > 0 && (
-                  <Table size="sm" borderless responsive className="small mb-0 align-middle">
-                    <tbody>
-                      {selftest.steps.map((s, idx) => (
-                        <tr key={`${s.id}-${idx}`}>
-                          <td className="ps-0 text-nowrap" style={{width: '7rem'}}>
-                            <Badge bg={s.skipped ? 'secondary' : (s.ok ? 'success' : 'danger')}>
-                              {t(s.skipped ? 'coms.selftestStepSkipped' : (s.ok ? 'coms.selftestStepPassed' : 'coms.selftestStepFailed'))}
-                            </Badge>
-                          </td>
-                          <td>
-                            <strong>{selftestStepLabel(s.id)}</strong>
-                            {s.detail && <div className="text-muted" style={{wordBreak: 'break-all'}}>{s.detail}</div>}
-                          </td>
-                          <td className="text-end text-muted text-nowrap">
-                            {typeof s.durationMs === 'number' && s.durationMs > 0 ? `${s.durationMs} ms` : ''}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </Table>
+                  <div className="row row-cols-1 row-cols-lg-2 row-cols-xxl-3 g-1">
+                    {selftest.steps.map((s, idx) => {
+                      const bg = s.skipped ? 'secondary' : (s.ok ? 'success' : 'danger');
+                      const textKey = s.skipped ? 'coms.selftestStepSkipped' : (s.ok ? 'coms.selftestStepPassed' : 'coms.selftestStepFailed');
+                      const duration = typeof s.durationMs === 'number' && s.durationMs > 0 ? `${s.durationMs} ms` : '';
+                      const showDetail = !!s.detail && (s.skipped || !s.ok);
+                      return (
+                        <div className="col" key={`${s.id}-${idx}`}>
+                          <div className="d-flex align-items-start gap-2 py-1" title={s.detail || ''}>
+                            <Badge bg={bg} className="flex-shrink-0">{t(textKey)}</Badge>
+                            <div className="flex-grow-1 overflow-hidden">
+                              <div className="d-flex justify-content-between gap-2">
+                                <span className="text-truncate">{selftestStepLabel(s.id)}</span>
+                                <span className="text-muted flex-shrink-0">{duration}</span>
+                              </div>
+                              {showDetail && (
+                                <div className={`text-truncate ${s.skipped ? 'text-muted' : 'text-danger'}`} title={s.detail}>{s.detail}</div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </Card.Body>
             </Card>

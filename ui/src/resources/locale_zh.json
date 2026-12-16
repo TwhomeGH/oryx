@@ -357,7 +357,8 @@
       "stHlsSegments": "HLS 分段（DVR 依赖）",
       "stRtcRtmpToRtc": "WebRTC：rtmp_to_rtc 设置",
       "stRtcCandidate": "WebRTC：candidate 设置",
-      "stKick": "踢除 API（DELETE /api/v1/clients/{id}）"
+      "stKick": "踢除 API（DELETE /api/v1/clients/{id}）",
+      "ffFailedSummary": "{{count}} 个编码器失败（展开看原因）"
     },
     "openapi": {
       "title": "平台 API 密钥（OpenAPI）",
