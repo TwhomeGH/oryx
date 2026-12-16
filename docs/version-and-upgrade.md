@@ -146,6 +146,7 @@ play {
 
 - 只有「打 tag」才算發佈 → `:latest` 與版號 tag 才是**不可變的正式識別**，不會被一般 push 覆蓋。
 - CI（`docker-publish.yml`）會**驗證 `platform/version.go` 等於 tag**，不一致就直接失敗（避免映像標錯版）。
+- tag 的映像推送成功後，同一個 workflow 會用 `gen-release-notes.py --github-release` 從 changelog 產生內容並建立 GitHub Release（已存在則更新）；Release 頁與主控台「版本紀錄」使用同一份來源。
 - 保留策略：`package-cleanup.yml` 只保留最新 20 個 `:sha-*`（開發/回滾用），**release tag 與 `:latest` 永不清除**。
 
 ### 3-2. 用法

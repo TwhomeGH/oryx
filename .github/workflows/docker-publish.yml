@@ -182,3 +182,30 @@ jobs:
               sleep "${attempt}0"
             done
           done <<< "$RELEASE_TAGS"
+
+  # A GitHub Release is created only after the release image was validated and pushed, using the
+  # same change-history entry as the docs and the console release page.
+  github-release:
+    name: Create GitHub Release
+    needs: publish
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref }}
+      - name: Build release body from change history
+        shell: bash
+        run: python3 scripts/tools/gen-release-notes.py --github-release --version "${GITHUB_REF_NAME}" > release-body.md
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file release-body.md
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file release-body.md --verify-tag
+          fi
