@@ -151,7 +151,7 @@ const refreshFfCaps = React.useCallback((force) => {
     <>
       <Container fluid className="pt-3">
         <Row className="g-3 align-items-start">
-          <Col xs={12} md={6} xl={3}>
+          <Col xs={12} md={6} xl={3} className="order-2 order-xl-1">
             <Card>
               <Card.Header>{t('console.diagBuild')}</Card.Header>
               <Card.Body>
@@ -159,7 +159,7 @@ const refreshFfCaps = React.useCallback((force) => {
               </Card.Body>
             </Card>
           </Col>
-          <Col xs={12} xl={6}>
+          <Col xs={12} xl={6} className="order-1 order-xl-2">
             <Card>
               <Card.Header className="d-flex align-items-center justify-content-between">
                 <span>{t('coms.coreTitle')}</span>
@@ -207,7 +207,7 @@ const refreshFfCaps = React.useCallback((force) => {
               </Card.Body>
             </Card>
           </Col>
-          <Col xs={12} md={6} xl={3}>
+          <Col xs={12} md={6} xl={3} className="order-3 order-xl-3">
             <Card>
               <Card.Header>{t('coms.ffTitle')}</Card.Header>
               <Card.Body className="d-flex flex-column">
@@ -282,7 +282,7 @@ const refreshFfCaps = React.useCallback((force) => {
                   </div>
                 )}
                 {Array.isArray(selftest?.steps) && selftest.steps.length > 0 && (
-                  <div className="row row-cols-1 row-cols-lg-2 row-cols-xxl-3 g-1">
+                  <div className="row row-cols-1 row-cols-md-2 row-cols-xxl-3 g-1">
                     {selftest.steps.map((s, idx) => {
                       const bg = s.skipped ? 'secondary' : (s.ok ? 'success' : 'danger');
                       const textKey = s.skipped ? 'coms.selftestStepSkipped' : (s.ok ? 'coms.selftestStepPassed' : 'coms.selftestStepFailed');
